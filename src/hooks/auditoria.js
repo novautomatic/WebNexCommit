@@ -5,11 +5,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabaseClient';
 import { CREADOR_API } from '../config/creador';
 
-const API = `${CREADOR_API.replace(/\/creador$/, '')}/nexcommit/auditoria`;
+const BACK = CREADOR_API.replace(/\/creador$/, '');
+const API = `${BACK}/nexcommit/auditoria`;
+const API_DERIVACIONES = `${BACK}/nexcommit/derivaciones`;
 
-async function llamar(ruta, { metodo = 'GET', cuerpo } = {}) {
+async function llamar(ruta, { metodo = 'GET', cuerpo, base = API } = {}) {
   const { data: { session } } = await supabase.auth.getSession();
-  const res = await fetch(`${API}${ruta}`, {
+  const res = await fetch(`${base}${ruta}`, {
     method: metodo,
     headers: { Authorization: `Bearer ${session?.access_token || ''}`, 'Content-Type': 'application/json' },
     body: cuerpo ? JSON.stringify(cuerpo) : undefined,
@@ -62,3 +64,41 @@ export const useBorrarComentario = () => useEscribir((id) => llamar(`/comentario
 export const useCrearPendiente = (chatbot) => useEscribir((cuerpo) => llamar('/pendientes', { metodo: 'POST', cuerpo: { chatbot, ...cuerpo } }));
 export const useEditarPendiente = () => useEscribir(({ id, ...cuerpo }) => llamar(`/pendientes/${id}`, { metodo: 'PATCH', cuerpo }));
 export const useBorrarPendiente = () => useEscribir((id) => llamar(`/pendientes/${id}`, { metodo: 'DELETE' }));
+
+// ── Derivaciones: ¿cada una terminó en venta? ───────────────────────────────
+// Back: /nexcommit/derivaciones (solo dueños). Dato interno: decide si se cobra comisión por
+// gestión del bot. Ver docs/derivar-a-humano.md en novautomatic/back_chat_next.
+const q = (o) => new URLSearchParams(o).toString();
+const llamarDerivaciones = (ruta, opciones) => llamar(ruta, { ...opciones, base: API_DERIVACIONES });
+
+export function useDerivaciones(chatbot, filtro) {
+  return useQuery({
+    queryKey: [CLAVE, 'derivaciones', chatbot, filtro],
+    queryFn: () => llamarDerivaciones(`?${q({ chatbot, filtro })}`),
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+  });
+}
+
+// `silencioso`: la insignia de la pestaña no debe romper la auditoría si el back aún no tiene la ruta.
+export function useResumenDerivaciones(chatbot) {
+  return useQuery({
+    queryKey: [CLAVE, 'resumen-derivaciones', chatbot],
+    queryFn: () => llamarDerivaciones(`/resumen?${q({ chatbot })}`),
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+}
+
+// { conversacionId, resultado: 'venta' | 'sin_venta' | 'sin_dato' | 'pendiente', monto?, nota?, desde_sugerencia? }
+export function useMarcarDerivacion(chatbot) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ conversacionId, ...cuerpo }) => llamarDerivaciones(`/${conversacionId}?${q({ chatbot })}`, { metodo: 'PATCH', cuerpo }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: [CLAVE, 'derivaciones'] });
+      qc.invalidateQueries({ queryKey: [CLAVE, 'resumen-derivaciones'] });
+    },
+  });
+}
