@@ -6,6 +6,7 @@ import { CheckCircle2, ExternalLink, HelpCircle, Sparkles, Undo2, XCircle } from
 import { useDerivaciones, useMarcarDerivacion, useResumenDerivaciones } from '../../hooks/auditoria';
 import { ErrorBox, Pill, btnGhost, btnPrimary, card, inputClass, labelClass } from '../tareas/ui';
 import { Kpi, Vacio } from '../google/graficos';
+import { AyudaDerivaciones } from './AyudaDerivaciones';
 
 const FILTROS = [
   { id: 'por_revisar', label: 'Por revisar', ayuda: 'Pendientes que la IA ve como venta probable o dudosas' },
@@ -162,10 +163,13 @@ export function VistaDerivaciones({ chatbot }) {
 
   return (
     <div className="space-y-4">
-      <p className="text-xs text-[#9aafc3] max-w-3xl">
-        ¿Cada derivación a una persona terminó en venta? La IA lee la conversación y sugiere; <strong className="text-white">tú confirmas</strong>.
-        Un pago en el carrito del bot se marca solo. Este dato decide si se cobra comisión por gestión del bot: verifícalo con la clienta o en la tienda antes de marcar.
-      </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <p className="text-xs text-[#9aafc3] max-w-3xl">
+          ¿Cada derivación a una persona terminó en venta? La IA lee la conversación y sugiere; <strong className="text-white">tú confirmas</strong>.
+          Un pago en el carrito del bot se marca solo. Este dato decide si se cobra comisión por gestión del bot: verifícalo con la clienta o en la tienda antes de marcar.
+        </p>
+        <AyudaDerivaciones />
+      </div>
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <Kpi titulo="Derivadas" valor={r ? r.total : '–'} />
