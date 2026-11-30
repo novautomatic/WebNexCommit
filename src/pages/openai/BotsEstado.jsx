@@ -4,12 +4,12 @@
 //
 // El modelo que figura en la configuración del bot (agentes.modelo) NO siempre es el que responde: Nexa
 // figura con un modelo de OpenAI y conversa con DeepSeek. Por eso aquí se muestra el real.
-import React from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { AlertTriangle, Bot, CheckCircle2, CircleSlash, OctagonAlert } from 'lucide-react';
+import React, { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle, Bot, CheckCircle2, CircleSlash, OctagonAlert, Pencil } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { CREADOR_API } from '../../config/creador';
-import { ErrorBox, card } from '../tareas/ui';
+import { ErrorBox, btnGhost, btnPrimary, card, inputClass } from '../tareas/ui';
 
 const API = CREADOR_API.replace(/\/creador$/, '');
 const DIAS = 30;
@@ -27,6 +27,26 @@ function useBots() {
       return cuerpo;
     },
     refetchInterval: 5 * 60_000,
+  });
+}
+
+// Cambia el modelo de OpenAI del bot (PATCH /nexcommit/openai/bots/:agenteId). Solo dueños. Vale desde el
+// siguiente mensaje del bot. Activar o apagar DeepSeek NO se hace aquí: sigue en las variables de Vercel.
+function useCambiarModelo() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ agenteId, modelo }) => {
+      const { data: { session } } = await supabase.auth.getSession();
+      const res = await fetch(`${API}/nexcommit/openai/bots/${agenteId}`, {
+        method: 'PATCH',
+        headers: { Authorization: `Bearer ${session?.access_token || ''}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ modelo }),
+      });
+      const cuerpo = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(cuerpo.error || `El servidor respondió ${res.status}`);
+      return cuerpo;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['openai-bots'] }),
   });
 }
 
@@ -109,7 +129,89 @@ function Consumo({ c }) {
   );
 }
 
-function FilaBot({ b }) {
+const fmtPrecio = (n) => Number(n).toLocaleString('es-CL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function CambiarModelo({ b, modelos, onCerrar }) {
+  const cambiar = useCambiarModelo();
+  const [elegido, setElegido] = useState(b.modelo_en_columna);
+  const [confirmando, setConfirmando] = useState(false);
+  const [listo, setListo] = useState(null);
+  const usaDeepseek = b.principal?.proveedor === 'deepseek';
+  const opciones = modelos.some((m) => m.modelo === b.modelo_en_columna)
+    ? modelos
+    : [{ modelo: b.modelo_en_columna, actual: true }, ...modelos];
+  const cambio = elegido !== b.modelo_en_columna;
+
+  function guardar() {
+    cambiar.mutate({ agenteId: b.agente_id, modelo: elegido }, {
+      onSuccess: (r) => { setConfirmando(false); setListo(r); },
+    });
+  }
+
+  if (listo) {
+    return (
+      <div className="rounded-lg border border-[#4ade80]/30 bg-[#4ade80]/5 px-3 py-2 text-sm text-[#cfe0f0] space-y-2">
+        <div>
+          <b className="text-[#4ade80]">Listo.</b> {b.nombre} pasa de <b>{listo.modelo_anterior}</b> a <b>{listo.modelo_nuevo}</b> desde su próximo mensaje.
+          {listo.anotado_en_que_hicimos
+            ? ' Quedó anotado en «Qué hicimos» como «en prueba».'
+            : ' Anótalo en «Qué hicimos» si corresponde: este bot no está en la auditoría.'}
+        </div>
+        <button type="button" className={btnGhost} onClick={onCerrar}>Cerrar</button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="rounded-lg border border-white/10 bg-white/[0.02] px-3 py-3 space-y-3">
+      <div>
+        <label className="block text-xs font-medium text-[#9aafc3] mb-1" htmlFor={`modelo-${b.agente_id}`}>
+          {usaDeepseek ? 'Modelo de OpenAI (el respaldo cuando DeepSeek falla)' : 'Modelo que responde'}
+        </label>
+        <select
+          id={`modelo-${b.agente_id}`}
+          className={inputClass}
+          value={elegido}
+          disabled={cambiar.isPending}
+          onChange={(e) => { setElegido(e.target.value); setConfirmando(false); }}
+        >
+          {opciones.map((m) => (
+            <option key={m.modelo} value={m.modelo} className="bg-[#0d1e30]">
+              {m.modelo}{m.actual ? ' (actual, ya no se ofrece)' : ` · US$ ${fmtPrecio(m.input_1m)} entrada / ${fmtPrecio(m.output_1m)} salida por millón de tokens`}
+              {m.modelo === b.modelo_en_columna && !m.actual ? ' · actual' : ''}
+            </option>
+          ))}
+        </select>
+      </div>
+      <p className="text-[11px] text-[#5f7891]">
+        Cambia la calidad, la velocidad y el costo de las respuestas de {b.nombre}, y vale desde su próximo mensaje.
+        {usaDeepseek && ' El modelo principal (DeepSeek) no se cambia aquí: se maneja en las variables de Vercel.'}
+      </p>
+      <ErrorBox error={cambiar.error} />
+      {confirmando ? (
+        <div className="space-y-2">
+          <p className="text-sm text-[#fbbf24]">
+            ¿Confirmas? {b.nombre}{b.empresa ? ` (${b.empresa})` : ''} pasará de <b>{b.modelo_en_columna}</b> a <b>{elegido}</b>.
+          </p>
+          <div className="flex gap-2">
+            <button type="button" className={btnPrimary} disabled={cambiar.isPending} onClick={guardar}>
+              {cambiar.isPending ? 'Guardando…' : 'Sí, cambiar'}
+            </button>
+            <button type="button" className={btnGhost} disabled={cambiar.isPending} onClick={() => setConfirmando(false)}>Volver</button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex gap-2">
+          <button type="button" className={btnPrimary} disabled={!cambio} onClick={() => setConfirmando(true)}>Guardar</button>
+          <button type="button" className={btnGhost} onClick={onCerrar}>Cancelar</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FilaBot({ b, modelos }) {
+  const [editando, setEditando] = useState(false);
   const n = NIVEL[b.estado?.nivel] || NIVEL.sin_datos;
   const Icono = n.icon;
   const modeloCambiado = b.modelo_en_columna && b.modelo_en_columna !== b.principal.modelo;
@@ -120,10 +222,19 @@ function FilaBot({ b }) {
           <div className="text-white font-medium">{b.nombre}</div>
           {b.empresa && <div className="text-[11px] text-[#5f7891]">{b.empresa}</div>}
         </div>
-        <span className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border ${n.clase}`}>
-          <Icono className="w-3.5 h-3.5" /> {n.texto}
-        </span>
+        <div className="flex items-center gap-2">
+          {modelos.length > 0 && !editando && (
+            <button type="button" className={`${btnGhost} !px-2.5 !py-1 text-xs`} onClick={() => setEditando(true)}>
+              <Pencil className="w-3.5 h-3.5" /> Cambiar modelo
+            </button>
+          )}
+          <span className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full border ${n.clase}`}>
+            <Icono className="w-3.5 h-3.5" /> {n.texto}
+          </span>
+        </div>
       </div>
+
+      {editando && <CambiarModelo b={b} modelos={modelos} onCerrar={() => setEditando(false)} />}
 
       <p className="text-sm text-[#cfe0f0]">{b.estado?.mensaje}</p>
 
@@ -166,7 +277,7 @@ export default function BotsEstado() {
       {isLoading && <p className="text-sm text-[#9aafc3]">Cargando…</p>}
       {data && !bots.length && <p className="text-sm text-[#9aafc3]">No hay bots activos.</p>}
       <div className="space-y-3">
-        {bots.map((b) => <FilaBot key={b.agente_id} b={b} />)}
+        {bots.map((b) => <FilaBot key={b.agente_id} b={b} modelos={data?.modelos_disponibles || []} />)}
       </div>
     </div>
   );
