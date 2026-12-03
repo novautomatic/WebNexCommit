@@ -43,6 +43,8 @@ const VISTAS = [
 ];
 const COLUMNAS = ESTADOS.filter((e) => e.id !== 'cancelada');
 const CATORCE_DIAS = 14 * 24 * 60 * 60 * 1000;
+// Done column: how many cards show before «Ver todas» (the rest stay one click away).
+const COMPLETADAS_VISIBLES = 8;
 // Client of a task: the tag on internal tasks, or the owner of a client task.
 const clienteIdDe = (t) => (t.origen === 'cliente' ? t.tareaCliente?.cliente_id : t.cliente_id);
 
@@ -407,6 +409,7 @@ function Tablero({ tareas, miembro, proyecto, clienteDe = {}, onAbrir, onNueva, 
   const estadoEncargado = useRpcTcliente('tcliente_encargado_estado');
   const [aviso, setAviso] = useState('');
   const [sobre, setSobre] = useState(null);
+  const [verTodasCompletadas, setVerTodasCompletadas] = useState(false);
   const ahora = ahoraMs();
 
   // Client tasks only move their team half: Pendiente, En progreso or Completada (= «Lista»).
@@ -434,7 +437,10 @@ function Tablero({ tareas, miembro, proyecto, clienteDe = {}, onAbrir, onNueva, 
       .filter((t) => t.estado === estado)
       // Done column only shows the last 14 days so it doesn't swallow the board.
       .filter((t) => estado !== 'completada' || !t.completada_at || ahora - new Date(t.completada_at).getTime() < CATORCE_DIAS)
-      .sort((a, b) => PRIORIDAD[a.prioridad].peso - PRIORIDAD[b.prioridad].peso || (a.fecha_limite || '9999').localeCompare(b.fecha_limite || '9999') || a.orden - b.orden);
+      .sort((a, b) => estado === 'completada'
+        // Done column: newest first, so what was just closed is on top.
+        ? (b.completada_at || '').localeCompare(a.completada_at || '')
+        : PRIORIDAD[a.prioridad].peso - PRIORIDAD[b.prioridad].peso || (a.fecha_limite || '9999').localeCompare(b.fecha_limite || '9999') || a.orden - b.orden);
 
   const soltar = (estado) => (e) => {
     e.preventDefault();
@@ -452,6 +458,8 @@ function Tablero({ tareas, miembro, proyecto, clienteDe = {}, onAbrir, onNueva, 
         {ideas}
         {COLUMNAS.map((col) => {
           const lista = porColumna(col.id);
+          const recortar = col.id === 'completada' && !verTodasCompletadas && lista.length > COMPLETADAS_VISIBLES;
+          const visibles = recortar ? lista.slice(0, COMPLETADAS_VISIBLES) : lista;
           return (
             <section
               key={col.id}
@@ -476,9 +484,18 @@ function Tablero({ tareas, miembro, proyecto, clienteDe = {}, onAbrir, onNueva, 
                 )}
               </header>
               <div className="space-y-2 min-h-[60px]">
-                {lista.map((t) => (
+                {visibles.map((t) => (
                   <Tarjeta key={t.id} t={t} miembro={miembro} proyecto={proyecto} cliente={clienteDe[t.cliente_id]} onAbrir={onAbrir} onEstado={(estado) => guardar.mutate({ id: t.id, estado })} />
                 ))}
+                {col.id === 'completada' && lista.length > COMPLETADAS_VISIBLES && (
+                  <button
+                    type="button"
+                    onClick={() => setVerTodasCompletadas((v) => !v)}
+                    className="w-full rounded-lg border border-white/10 py-1.5 text-xs text-[#9aafc3] hover:text-white hover:border-white/25"
+                  >
+                    {verTodasCompletadas ? 'Ver menos' : `Ver todas (${lista.length})`}
+                  </button>
+                )}
               </div>
             </section>
           );
