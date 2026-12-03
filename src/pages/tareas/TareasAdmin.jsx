@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { AlertTriangle, BarChart3, Briefcase, CalendarClock, CalendarDays, Handshake, LayoutGrid, List, Plus, RefreshCw, Search } from 'lucide-react';
+import { AlertTriangle, BarChart3, Briefcase, CalendarClock, CalendarDays, Handshake, LayoutGrid, List, Plus, RefreshCw, Search, Users } from 'lucide-react';
 import {
   ESTADOS,
   PRIORIDAD,
@@ -112,9 +112,11 @@ export default function TareasAdmin({ vista = 'resumen', irA }) {
       if (filtros.proyecto && t.proyecto_id !== filtros.proyecto) return false;
       if (filtros.cliente === 'ninguno' && clienteIdDe(t)) return false;
       if (filtros.cliente && filtros.cliente !== 'ninguno' && clienteIdDe(t) !== filtros.cliente) return false;
-      if (filtros.responsable === 'yo' && t.responsable_id !== yo.data) return false;
-      if (filtros.responsable === 'nadie' && t.responsable_id) return false;
-      if (filtros.responsable && !['yo', 'nadie'].includes(filtros.responsable) && t.responsable_id !== filtros.responsable) return false;
+      // Una tarea grupal es de todo el equipo: cuenta como «mía» y como de cada persona.
+      if (filtros.responsable === 'yo' && !t.grupal && t.responsable_id !== yo.data) return false;
+      if (filtros.responsable === 'nadie' && (t.responsable_id || t.grupal)) return false;
+      if (filtros.responsable === 'grupal' && !t.grupal) return false;
+      if (filtros.responsable && !['yo', 'nadie', 'grupal'].includes(filtros.responsable) && !t.grupal && t.responsable_id !== filtros.responsable) return false;
       if (filtros.prioridad && t.prioridad !== filtros.prioridad) return false;
       if (filtros.estado && t.estado !== filtros.estado) return false;
       if (filtros.soloVencidas && !estaVencida(t)) return false;
@@ -131,10 +133,10 @@ export default function TareasAdmin({ vista = 'resumen', irA }) {
     const abiertas = todas.filter(estaAbierta);
     return {
       abiertas: abiertas.length,
-      mias: abiertas.filter((t) => t.responsable_id && t.responsable_id === yo.data).length,
+      mias: abiertas.filter((t) => t.grupal || (t.responsable_id && t.responsable_id === yo.data)).length,
       vencidas: abiertas.filter(estaVencida).length,
       semana: abiertas.filter((t) => t.fecha_limite && t.fecha_limite >= hoy && t.fecha_limite <= enSiete).length,
-      sinAsignar: abiertas.filter((t) => !t.responsable_id).length,
+      sinAsignar: abiertas.filter((t) => !t.responsable_id && !t.grupal).length,
       completadas: todas.filter((t) => t.completada_at && new Date(t.completada_at).getTime() >= haceSiete).length,
     };
   }, [todas, yo.data]);
@@ -258,6 +260,7 @@ export default function TareasAdmin({ vista = 'resumen', irA }) {
             <option value="">Todo el equipo</option>
             <option value="yo">Mis tareas</option>
             <option value="nadie">Sin asignar</option>
+            <option value="grupal">Tareas grupales</option>
             {equipo.map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}
           </select>
           <select className={`${inputClass} w-auto`} value={filtros.prioridad} onChange={setFiltro('prioridad')} aria-label="Prioridad">
@@ -524,7 +527,11 @@ function Tarjeta({ t, miembro, proyecto, cliente, onAbrir, onEstado }) {
             <CalendarClock className="w-3 h-3" /> {formatearFecha(t.fecha_limite)}
           </Pill>
         )}
-        <span className="ml-auto"><Avatar nombre={miembro[t.responsable_id]?.nombre} size={22} /></span>
+        <span className="ml-auto">
+          {t.grupal
+            ? <Pill color="#67c8f3" title="Tarea grupal: de todo el equipo"><Users className="w-3 h-3" /> Grupal</Pill>
+            : <Avatar nombre={miembro[t.responsable_id]?.nombre} size={22} />}
+        </span>
       </div>
       {/* Touch screens can't drag: change state from the card. */}
       <select
@@ -589,7 +596,7 @@ function Lista({ tareas, miembro, proyecto, clienteDe = {}, onAbrir }) {
               </td>
               <td className="px-3 py-2"><EstadoPill estado={t.estado} /></td>
               <td className="px-3 py-2"><PrioridadPill prioridad={t.prioridad} /></td>
-              <td className="px-3 py-2 text-[#9aafc3] whitespace-nowrap">{miembro[t.responsable_id]?.nombre || '—'}</td>
+              <td className="px-3 py-2 text-[#9aafc3] whitespace-nowrap">{t.grupal ? 'Grupal (todo el equipo)' : miembro[t.responsable_id]?.nombre || '—'}</td>
               <td className={`px-3 py-2 whitespace-nowrap ${estaVencida(t) ? 'text-red-300' : 'text-[#9aafc3]'}`}>{formatearFecha(t.fecha_limite) || '—'}</td>
               <td className="px-3 py-2 text-[#9aafc3] whitespace-nowrap">{formatearFecha(t.created_at)}</td>
             </tr>

@@ -51,7 +51,7 @@ export default function ResumenVista({ tareas, proyecto, miembro, onAbrir, onEle
     const porProyecto = agrupar(abiertas, (t) => t.proyecto_id, (id) => proyecto[id]?.nombre || 'Otro', (id) => proyecto[id]?.color)
       .sort((a, b) => b.total - a.total)
       .slice(0, 10);
-    const porPersona = agrupar(abiertas, (t) => t.responsable_id, (id) => miembro[id]?.nombre || 'Sin asignar')
+    const porPersona = agrupar(abiertas, (t) => (t.grupal ? 'grupal' : t.responsable_id), (id) => (id === 'grupal' ? 'Grupal (todo el equipo)' : miembro[id]?.nombre || 'Sin asignar'))
       .sort((a, b) => b.total - a.total);
 
     const ahora = ahoraMs();
@@ -162,7 +162,7 @@ export default function ResumenVista({ tareas, proyecto, miembro, onAbrir, onEle
                   <span className="flex-1 min-w-0">
                     <span className="block text-sm text-white truncate">{t.titulo}</span>
                     <span className="block text-[11px] text-[#9aafc3] truncate">
-                      {proyecto[t.proyecto_id]?.nombre} · {ESTADO[t.estado].label} · {miembro[t.responsable_id]?.nombre || 'Sin asignar'}
+                      {proyecto[t.proyecto_id]?.nombre} · {ESTADO[t.estado].label} · {t.grupal ? 'Grupal' : miembro[t.responsable_id]?.nombre || 'Sin asignar'}
                     </span>
                   </span>
                   <span className={`text-xs whitespace-nowrap flex items-center gap-1 ${vencida ? 'text-[#f2b8b8]' : 'text-[#9aafc3]'}`}>
