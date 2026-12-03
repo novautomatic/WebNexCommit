@@ -51,7 +51,9 @@ export function refGithub(t, proyecto) {
   if (proyecto?.tipo === 'area') return `${proyecto.nombre} #${t.numero}`;
   if (proyecto?.tipo === 'cliente') return `Cliente #${t.numero}`;
   if (!t.github_numero) return 'creando en GitHub…';
-  const repo = proyecto?.github_repo?.split('/')[1] || proyecto?.nombre || '';
+  // Con varios repos por proyecto, el nombre sale del issue (su URL), no del repo principal.
+  const delIssue = /github\.com\/[^/]+\/([^/]+)\/issues\//.exec(t.github_issue_url || '')?.[1];
+  const repo = delIssue || proyecto?.github_repo?.split('/')[1] || proyecto?.nombre || '';
   return `${repo}#${t.github_numero}`;
 }
 
@@ -256,6 +258,42 @@ export function useGuardarProyecto() {
         : unwrap(supabase.from('proyectos').insert(campos).select().single()),
     onSettled: () => invalidar('proyectos'),
   });
+}
+
+// Todos los repos de GitHub de cada proyecto (el de orden 0 es el principal, donde se crean
+// las tareas nuevas). Migración 20261203140000_proyectos_varios_repos_y_borrar.sql.
+export function useProyectoRepos() {
+  return useQuery({
+    queryKey: ['tareas', 'proyecto_repos'],
+    queryFn: () => unwrap(supabase.from('proyecto_repos').select('proyecto_id, repo, orden').order('orden')),
+  });
+}
+
+export function useGuardarRepos() {
+  const invalidar = useInvalidar();
+  return useMutation({
+    mutationFn: ({ proyecto_id, repos }) => unwrap(supabase.rpc('proyecto_guardar_repos', { p_proyecto: proyecto_id, p_repos: repos })),
+    onSettled: () => invalidar('proyectos', 'proyecto_repos'),
+  });
+}
+
+// Solo proyectos sin tareas, sin claves en la bóveda y no internos (la base lo comprueba y explica).
+export function useBorrarProyecto() {
+  const invalidar = useInvalidar();
+  return useMutation({
+    mutationFn: (id) => unwrap(supabase.rpc('proyecto_borrar', { p_proyecto: id })),
+    onSettled: () => invalidar('proyectos', 'proyecto_repos', 'proyecto_clientes', 'lista'),
+  });
+}
+
+// «dueño/repo» a partir de una URL de GitHub o del propio «dueño/repo» (null si no es válido).
+export function normalizarRepo(texto) {
+  const r = String(texto || '')
+    .trim()
+    .replace(/^(https?:\/\/)?(www\.)?github\.com\//i, '')
+    .replace(/^([^/]+\/[^/]+)\/(issues|pulls?|tree|blob|wiki|actions|releases)(\/.*)?$/i, '$1')
+    .replace(/(\.git)?\/*$/, '');
+  return /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(r) ? r : null;
 }
 
 export function useBorrarTareaArea() {
