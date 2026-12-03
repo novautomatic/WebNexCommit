@@ -142,41 +142,50 @@ export function useGuardarTarea() {
   const invalidar = useInvalidar();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, cliente_id, responsables, ...campos }) => {
+    mutationFn: async ({ id, cliente_id, grupal, ...campos }) => {
       // The associated client is local-only (never goes to GitHub): its own RPC.
       const asignarCliente = (tareaId) =>
         unwrap(supabase.rpc('tarea_asignar_cliente', { p_tarea: tareaId, p_cliente: cliente_id || null }));
       if (id) {
+        // «Grupal» también es solo local. Al pasar a grupal primero se quita el responsable
+        // (en GitHub, su etiqueta); al volver a individual se marca antes, para que el nuevo
+        // responsable reciba su aviso normal.
+        if (grupal === false) await unwrap(supabase.rpc('tarea_marcar_grupal', { p_tarea: id, p_grupal: false }));
         if (Object.keys(campos).length) await unwrap(supabase.rpc('tarea_actualizar', { p_tarea: id, p_cambios: campos }));
+        if (grupal === true) await unwrap(supabase.rpc('tarea_marcar_grupal', { p_tarea: id, p_grupal: true }));
         if (cliente_id !== undefined) await asignarCliente(id);
         return null;
       }
-      // «Todos»: una tarea por persona (cada una con su aviso, su resumen diario y su estado).
-      // Una por una, para no mandar varias escrituras a GitHub a la vez.
-      const asignados = responsables?.length ? responsables : [campos.responsable_id];
-      let primera = null;
-      for (const responsable of asignados) {
-        const nuevaId = await unwrap(supabase.rpc('tarea_crear', {
+      // «Todos»: UNA tarea grupal (sin responsable) que avisa a todo el equipo.
+      const nuevaId = await unwrap(grupal
+        ? supabase.rpc('tarea_crear_grupal', {
           p_proyecto: campos.proyecto_id,
           p_titulo: campos.titulo,
           p_descripcion: campos.descripcion,
-          p_responsable: responsable,
+          p_prioridad: campos.prioridad,
+          p_estado: campos.estado,
+          p_fecha: campos.fecha_limite,
+          p_etiquetas: campos.etiquetas,
+        })
+        : supabase.rpc('tarea_crear', {
+          p_proyecto: campos.proyecto_id,
+          p_titulo: campos.titulo,
+          p_descripcion: campos.descripcion,
+          p_responsable: campos.responsable_id,
           p_prioridad: campos.prioridad,
           p_estado: campos.estado,
           p_fecha: campos.fecha_limite,
           p_etiquetas: campos.etiquetas,
         }));
-        if (cliente_id && nuevaId) await asignarCliente(nuevaId);
-        primera ??= nuevaId;
-      }
-      return primera;
+      if (cliente_id && nuevaId) await asignarCliente(nuevaId);
+      return nuevaId;
     },
     // Optimistic update so drag & drop feels instant.
     onMutate: async ({ id, ...campos }) => {
       if (!id) return undefined;
       if (campos.cliente_id === '') campos.cliente_id = null;
       // Only the client changed: nothing goes to GitHub, so don't show it as syncing.
-      const soloCliente = Object.keys(campos).every((k) => k === 'cliente_id');
+      const soloCliente = Object.keys(campos).every((k) => k === 'cliente_id' || k === 'grupal');
       await qc.cancelQueries({ queryKey: ['tareas', 'lista'] });
       const previa = qc.getQueryData(['tareas', 'lista']);
       qc.setQueryData(['tareas', 'lista'], (lista = []) =>

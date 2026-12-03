@@ -21,7 +21,7 @@ export default function EquipoVista({ equipo, tareas }) {
 
       <div className={`${card} divide-y divide-white/5`}>
         {equipo.map((m) => {
-          const abiertas = tareas.filter((t) => t.responsable_id === m.id && estaAbierta(t)).length;
+          const abiertas = tareas.filter((t) => (t.grupal || t.responsable_id === m.id) && estaAbierta(t)).length;
           return (
             <div key={m.id} className={`flex flex-wrap items-center gap-3 px-4 py-3 ${m.activo ? '' : 'opacity-50'}`}>
               <Avatar nombre={m.nombre} size={32} />
