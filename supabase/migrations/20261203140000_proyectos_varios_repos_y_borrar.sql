@@ -197,7 +197,7 @@ $fn$;
 REVOKE ALL ON FUNCTION public.repo_de_tarea(uuid) FROM PUBLIC, anon, authenticated;
 
 -- ─── Parches en el lugar ───────────────────────────────────────────────────
-CREATE OR REPLACE FUNCTION pg_temp.parchar(p_firma text, p_viejo text, p_nuevo text)
+CREATE OR REPLACE FUNCTION pg_temp.parchar(p_firma text, p_viejo text, p_nuevo text, p_opcional boolean DEFAULT false)
 RETURNS void LANGUAGE plpgsql AS $fn$
 DECLARE
   d text;
@@ -209,6 +209,10 @@ BEGIN
   END IF;
   n := replace(d, p_viejo, p_nuevo);
   IF n = d THEN
+    IF p_opcional THEN
+      RAISE NOTICE 'Parche opcional omitido en % (la función en esta base es distinta a la del repo).', p_firma;
+      RETURN;
+    END IF;
     RAISE EXCEPTION 'No se encontró el texto a parchar en %: %', p_firma, p_viejo;
   END IF;
   EXECUTE n;
@@ -224,6 +228,7 @@ SELECT pg_temp.parchar(
   END IF;');
 
 -- Panel → GitHub: editar, comentar y releer usan el repo del issue.
+-- (github_sync_tick es opcional: en producción fue editada a mano el 16-11-2026 y puede no coincidir.)
 SELECT pg_temp.parchar(
   'public.tarea_actualizar_github(uuid,jsonb)',
   'SELECT github_repo INTO v_repo FROM public.proyectos WHERE id = t.proyecto_id;',
@@ -244,7 +249,8 @@ SELECT pg_temp.parchar(
   '''/repos/'' || pr.github_repo || ''/issues/'' || t.github_numero, NULL, ''leer_issue'', t.id,
                                     NULL, jsonb_build_object(''repo'', pr.github_repo))',
   '''/repos/'' || public.repo_de_tarea(t.id) || ''/issues/'' || t.github_numero, NULL, ''leer_issue'', t.id,
-                                    NULL, jsonb_build_object(''repo'', public.repo_de_tarea(t.id)))');
+                                    NULL, jsonb_build_object(''repo'', public.repo_de_tarea(t.id)))',
+  true); -- opcional: solo afecta la relectura tras un error de GitHub en tareas de repos secundarios
 
 DO $$
 BEGIN
