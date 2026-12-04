@@ -197,60 +197,53 @@ $fn$;
 REVOKE ALL ON FUNCTION public.repo_de_tarea(uuid) FROM PUBLIC, anon, authenticated;
 
 -- ─── Parches en el lugar ───────────────────────────────────────────────────
-CREATE OR REPLACE FUNCTION pg_temp.parchar(p_firma text, p_viejo text, p_nuevo text, p_opcional boolean DEFAULT false)
-RETURNS void LANGUAGE plpgsql AS $fn$
+-- Cada parche corre aislado (subtransacción): si uno no aplica, los demás siguen y el
+-- resultado dice cuál falló y por qué. Devuelve 'aplicado', 'ya estaba' o 'ERROR: …'.
+CREATE OR REPLACE FUNCTION pg_temp.parchar(p_firma text, p_viejo text, p_nuevo text)
+RETURNS text LANGUAGE plpgsql AS $fn$
 DECLARE
   d text;
   n text;
 BEGIN
   d := pg_get_functiondef(p_firma::regprocedure);
-  IF position(p_nuevo IN d) > 0 AND position(p_viejo IN d) = 0 THEN
-    RETURN; -- ya parchada
-  END IF;
+  IF position(p_nuevo IN d) > 0 THEN RETURN 'ya estaba'; END IF;
   n := replace(d, p_viejo, p_nuevo);
-  IF n = d THEN
-    IF p_opcional THEN
-      RAISE NOTICE 'Parche opcional omitido en % (la función en esta base es distinta a la del repo).', p_firma;
-      RETURN;
-    END IF;
-    RAISE EXCEPTION 'No se encontró el texto a parchar en %: %', p_firma, p_viejo;
-  END IF;
+  IF n = d THEN RETURN 'ERROR: no se encontró el texto a parchar'; END IF;
   EXECUTE n;
+  RETURN 'aplicado';
+EXCEPTION WHEN others THEN
+  RETURN 'ERROR: ' || SQLERRM;
 END $fn$;
 
--- GitHub → panel: un issue se asigna al proyecto dueño de su repo (cualquiera de los suyos).
-SELECT pg_temp.parchar(
+SELECT 'github_aplicar_issue' AS funcion, pg_temp.parchar(
   'public.github_aplicar_issue(text,jsonb)',
   'SELECT id INTO v_proyecto FROM public.proyectos WHERE lower(github_repo) = lower(p_repo);',
   'SELECT proyecto_id INTO v_proyecto FROM public.proyecto_repos WHERE lower(repo) = lower(p_repo);
   IF v_proyecto IS NULL THEN
     SELECT id INTO v_proyecto FROM public.proyectos WHERE lower(github_repo) = lower(p_repo);
-  END IF;');
-
--- Panel → GitHub: editar, comentar y releer usan el repo del issue.
--- (github_sync_tick es opcional: en producción fue editada a mano el 16-11-2026 y puede no coincidir.)
-SELECT pg_temp.parchar(
+  END IF;') AS resultado
+UNION ALL SELECT 'tarea_actualizar_github', pg_temp.parchar(
   'public.tarea_actualizar_github(uuid,jsonb)',
   'SELECT github_repo INTO v_repo FROM public.proyectos WHERE id = t.proyecto_id;',
-  'v_repo := public.repo_de_tarea(t.id);');
-
-SELECT pg_temp.parchar(
+  'v_repo := public.repo_de_tarea(t.id);')
+UNION ALL SELECT 'tarea_comentar_github', pg_temp.parchar(
   'public.tarea_comentar_github(uuid,text)',
   'SELECT ta.id, ta.github_numero, pr.github_repo INTO t',
-  'SELECT ta.id, ta.github_numero, public.repo_de_tarea(ta.id) AS github_repo INTO t');
-
-SELECT pg_temp.parchar(
+  'SELECT ta.id, ta.github_numero, public.repo_de_tarea(ta.id) AS github_repo INTO t')
+UNION ALL SELECT 'tarea_resincronizar_github', pg_temp.parchar(
   'public.tarea_resincronizar_github(uuid)',
   'SELECT ta.*, pr.github_repo INTO t',
-  'SELECT ta.*, public.repo_de_tarea(ta.id) AS github_repo INTO t');
-
-SELECT pg_temp.parchar(
+  'SELECT ta.*, public.repo_de_tarea(ta.id) AS github_repo INTO t')
+-- Opcional (solo la relectura tras un error de GitHub en repos secundarios). Dos reemplazos de una
+-- sola línea para no depender de la indentación; en producción esta función fue editada a mano.
+UNION ALL SELECT 'github_sync_tick (1/2)', pg_temp.parchar(
   'public.github_sync_tick()',
-  '''/repos/'' || pr.github_repo || ''/issues/'' || t.github_numero, NULL, ''leer_issue'', t.id,
-                                    NULL, jsonb_build_object(''repo'', pr.github_repo))',
-  '''/repos/'' || public.repo_de_tarea(t.id) || ''/issues/'' || t.github_numero, NULL, ''leer_issue'', t.id,
-                                    NULL, jsonb_build_object(''repo'', public.repo_de_tarea(t.id)))',
-  true); -- opcional: solo afecta la relectura tras un error de GitHub en tareas de repos secundarios
+  '''/repos/'' || pr.github_repo || ''/issues/'' || t.github_numero, NULL, ''leer_issue''',
+  '''/repos/'' || public.repo_de_tarea(t.id) || ''/issues/'' || t.github_numero, NULL, ''leer_issue''')
+UNION ALL SELECT 'github_sync_tick (2/2)', pg_temp.parchar(
+  'public.github_sync_tick()',
+  'jsonb_build_object(''repo'', pr.github_repo))',
+  'jsonb_build_object(''repo'', public.repo_de_tarea(t.id)))');
 
 DO $$
 BEGIN
