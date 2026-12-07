@@ -16,7 +16,7 @@ import {
 } from '../../hooks/tareas';
 import { Avatar, ErrorBox, Modal, Pill, btnGhost, btnPrimary, inputClass, labelClass } from './ui';
 
-// Valor del selector «Todos» (solo en tareas nuevas): crea una tarea por persona.
+// Valor del selector «Todos»: tarea grupal (UNA sola tarea para todo el equipo, sin responsable).
 const TODOS = '__todos__';
 
 const VACIA = {
@@ -38,7 +38,7 @@ function aFormulario(tarea, defaults) {
     descripcion: tarea.descripcion || '',
     proyecto_id: tarea.proyecto_id,
     cliente_id: tarea.cliente_id || '',
-    responsable_id: tarea.responsable_id || '',
+    responsable_id: tarea.grupal ? TODOS : tarea.responsable_id || '',
     estado: tarea.estado,
     prioridad: tarea.prioridad,
     fecha_limite: tarea.fecha_limite || '',
@@ -78,12 +78,14 @@ export default function TareaModal({ tarea, defaults, equipo, proyectos, onClose
 
   const set = (campo) => (e) => setForm((f) => ({ ...f, [campo]: e.target.value }));
   const activos = equipo.filter((m) => m.activo);
-  const paraTodos = esNueva && form.responsable_id === TODOS;
+  const paraTodos = form.responsable_id === TODOS;
   // Only projects backed by a GitHub repo can hold tasks.
   const abiertos = proyectos.filter((p) => (p.github_repo || p.tipo === 'area') && (!p.archivado || p.id === form.proyecto_id));
-  // An area task can move to another area; a GitHub task stays in its repo.
-  const opcionesAreas = abiertos.filter((p) => p.tipo === 'area');
-  const opcionesRepos = esNueva ? abiertos.filter((p) => p.tipo !== 'area') : [];
+  // Una tarea de área solo se mueve a otra área; una de GitHub, a otro proyecto con repo
+  // (se transfiere el issue en GitHub). Las nuevas pueden ir a cualquiera.
+  const opcionesAreas = esNueva || esArea ? abiertos.filter((p) => p.tipo === 'area') : [];
+  const opcionesRepos = esNueva || !esArea ? abiertos.filter((p) => p.tipo !== 'area') : [];
+  const moviendoGithub = !esNueva && !esArea && form.proyecto_id !== tarea.proyecto_id;
 
   const onSubmit = (e) => {
     e.preventDefault();
@@ -93,13 +95,13 @@ export default function TareaModal({ tarea, defaults, equipo, proyectos, onClose
       proyecto_id: form.proyecto_id,
       cliente_id: form.cliente_id || null,
       responsable_id: paraTodos ? null : form.responsable_id || null,
+      grupal: paraTodos,
       estado: form.estado,
       prioridad: form.prioridad,
       fecha_limite: form.fecha_limite || null,
       etiquetas: form.etiquetas.split(',').map((s) => s.trim()).filter(Boolean),
     };
     if (esNueva) {
-      if (paraTodos) campos.responsables = activos.map((m) => m.id);
       guardar.mutate(campos, { onSuccess: () => { onCreada?.(); onClose(); } });
       return;
     }
@@ -107,9 +109,11 @@ export default function TareaModal({ tarea, defaults, equipo, proyectos, onClose
     const cambios = {};
     const igual = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
     for (const [k, v] of Object.entries(campos)) {
-      if (k === 'proyecto_id' && !esArea) continue;
-      if (!igual(v, k === 'etiquetas' ? tarea.etiquetas || [] : tarea[k])) cambios[k] = v;
+      if (k === 'proyecto_id' && !esArea) continue; // GitHub: se transfiere aparte (abajo)
+      const actual = k === 'etiquetas' ? tarea.etiquetas || [] : k === 'grupal' ? Boolean(tarea.grupal) : tarea[k];
+      if (!igual(v, actual)) cambios[k] = v;
     }
+    if (moviendoGithub) cambios.mover_a_proyecto = form.proyecto_id;
     if (!Object.keys(cambios).length) {
       onClose();
       return;
@@ -154,8 +158,7 @@ export default function TareaModal({ tarea, defaults, equipo, proyectos, onClose
           <div>
             <label className={labelClass} htmlFor="t-proyecto">Proyecto o área</label>
             <select id="t-proyecto" className={inputClass} value={form.proyecto_id} onChange={set('proyecto_id')} required
-              disabled={!esNueva && !esArea}
-              title={esNueva || esArea ? undefined : 'Para cambiar de proyecto, transfiere el issue en GitHub'}>
+              title={esNueva || esArea ? undefined : 'Al guardar, el issue se transfiere en GitHub al repo del proyecto elegido'}>
               <option value="" disabled>Elige un proyecto o área…</option>
               {opcionesAreas.length > 0 && (
                 <optgroup label="Áreas (solo aquí)">
@@ -169,14 +172,22 @@ export default function TareaModal({ tarea, defaults, equipo, proyectos, onClose
                   ))}
                 </optgroup>
               )}
-              {!esNueva && !esArea && proyectoActual && <option value={proyectoActual.id}>{proyectoActual.nombre}</option>}
+              {!esNueva && !esArea && proyectoActual && !opcionesRepos.some((p) => p.id === proyectoActual.id) && (
+                <option value={proyectoActual.id}>{proyectoActual.nombre}</option>
+              )}
             </select>
+            {moviendoGithub && (
+              <p className="text-[11px] text-[#f59e0b] mt-1">
+                Al guardar, el issue se transfiere en GitHub al repo de este proyecto y cambia de número. Si también editaste otros campos,
+                se guardan primero; si GitHub aún está recibiendo cambios, espera unos segundos y vuelve a guardar.
+              </p>
+            )}
           </div>
           <div>
             <label className={labelClass} htmlFor="t-resp">Responsable</label>
             <select id="t-resp" className={inputClass} value={form.responsable_id} onChange={set('responsable_id')}>
               <option value="">{esArea && esNueva ? 'Quien lidera el área' : 'Sin asignar'}</option>
-              {esNueva && activos.length > 1 && <option value={TODOS}>Todos ({activos.length} personas)</option>}
+              {activos.length > 1 && <option value={TODOS}>Todos · tarea grupal ({activos.length} personas)</option>}
               {activos.map((m) => (
                 <option key={m.id} value={m.id}>{m.nombre}{m.whatsapp ? '' : ' (sin WhatsApp)'}</option>
               ))}
@@ -229,8 +240,9 @@ export default function TareaModal({ tarea, defaults, equipo, proyectos, onClose
         {paraTodos && (
           <p className="text-xs text-[#9aafc3] flex items-center gap-2">
             <MessageCircle className="w-3.5 h-3.5 text-[#34d399]" />
-            Se creará una tarea para cada una de las {activos.length} personas ({activos.map((m) => m.nombre.split(' ')[0]).join(', ')}), cada una con su propio aviso y su propio estado.
-            {!esArea && ' En un proyecto de GitHub serán ' + activos.length + ' issues.'}
+            Tarea grupal: una sola tarea para las {activos.length} personas ({activos.map((m) => m.nombre.split(' ')[0]).join(', ')}), con un solo estado
+            (cualquiera la mueve o la cierra). {esNueva || !tarea?.grupal ? 'Al guardar se avisa a todo el equipo (el WhatsApp no, si la creas tú). ' : ''}
+            Aparece en el resumen diario de cada una.
           </p>
         )}
         {form.responsable_id && !paraTodos && (esNueva || form.responsable_id !== tarea?.responsable_id) && (

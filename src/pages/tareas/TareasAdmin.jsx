@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { AlertTriangle, BarChart3, Briefcase, CalendarClock, CalendarDays, Handshake, LayoutGrid, List, Plus, RefreshCw, Search } from 'lucide-react';
+import { AlertTriangle, BarChart3, Briefcase, CalendarClock, CalendarDays, Handshake, LayoutGrid, List, Plus, RefreshCw, Search, Users } from 'lucide-react';
 import {
   ESTADOS,
   PRIORIDAD,
@@ -43,6 +43,8 @@ const VISTAS = [
 ];
 const COLUMNAS = ESTADOS.filter((e) => e.id !== 'cancelada');
 const CATORCE_DIAS = 14 * 24 * 60 * 60 * 1000;
+// Done column: how many cards show before «Ver todas» (the rest stay one click away).
+const COMPLETADAS_VISIBLES = 8;
 // Client of a task: the tag on internal tasks, or the owner of a client task.
 const clienteIdDe = (t) => (t.origen === 'cliente' ? t.tareaCliente?.cliente_id : t.cliente_id);
 
@@ -112,9 +114,11 @@ export default function TareasAdmin({ vista = 'resumen', irA }) {
       if (filtros.proyecto && t.proyecto_id !== filtros.proyecto) return false;
       if (filtros.cliente === 'ninguno' && clienteIdDe(t)) return false;
       if (filtros.cliente && filtros.cliente !== 'ninguno' && clienteIdDe(t) !== filtros.cliente) return false;
-      if (filtros.responsable === 'yo' && t.responsable_id !== yo.data) return false;
-      if (filtros.responsable === 'nadie' && t.responsable_id) return false;
-      if (filtros.responsable && !['yo', 'nadie'].includes(filtros.responsable) && t.responsable_id !== filtros.responsable) return false;
+      // Una tarea grupal es de todo el equipo: cuenta como «mía» y como de cada persona.
+      if (filtros.responsable === 'yo' && !t.grupal && t.responsable_id !== yo.data) return false;
+      if (filtros.responsable === 'nadie' && (t.responsable_id || t.grupal)) return false;
+      if (filtros.responsable === 'grupal' && !t.grupal) return false;
+      if (filtros.responsable && !['yo', 'nadie', 'grupal'].includes(filtros.responsable) && !t.grupal && t.responsable_id !== filtros.responsable) return false;
       if (filtros.prioridad && t.prioridad !== filtros.prioridad) return false;
       if (filtros.estado && t.estado !== filtros.estado) return false;
       if (filtros.soloVencidas && !estaVencida(t)) return false;
@@ -131,10 +135,10 @@ export default function TareasAdmin({ vista = 'resumen', irA }) {
     const abiertas = todas.filter(estaAbierta);
     return {
       abiertas: abiertas.length,
-      mias: abiertas.filter((t) => t.responsable_id && t.responsable_id === yo.data).length,
+      mias: abiertas.filter((t) => t.grupal || (t.responsable_id && t.responsable_id === yo.data)).length,
       vencidas: abiertas.filter(estaVencida).length,
       semana: abiertas.filter((t) => t.fecha_limite && t.fecha_limite >= hoy && t.fecha_limite <= enSiete).length,
-      sinAsignar: abiertas.filter((t) => !t.responsable_id).length,
+      sinAsignar: abiertas.filter((t) => !t.responsable_id && !t.grupal).length,
       completadas: todas.filter((t) => t.completada_at && new Date(t.completada_at).getTime() >= haceSiete).length,
     };
   }, [todas, yo.data]);
@@ -258,6 +262,7 @@ export default function TareasAdmin({ vista = 'resumen', irA }) {
             <option value="">Todo el equipo</option>
             <option value="yo">Mis tareas</option>
             <option value="nadie">Sin asignar</option>
+            <option value="grupal">Tareas grupales</option>
             {equipo.map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}
           </select>
           <select className={`${inputClass} w-auto`} value={filtros.prioridad} onChange={setFiltro('prioridad')} aria-label="Prioridad">
@@ -404,6 +409,7 @@ function Tablero({ tareas, miembro, proyecto, clienteDe = {}, onAbrir, onNueva, 
   const estadoEncargado = useRpcTcliente('tcliente_encargado_estado');
   const [aviso, setAviso] = useState('');
   const [sobre, setSobre] = useState(null);
+  const [verTodasCompletadas, setVerTodasCompletadas] = useState(false);
   const ahora = ahoraMs();
 
   // Client tasks only move their team half: Pendiente, En progreso or Completada (= «Lista»).
@@ -431,7 +437,10 @@ function Tablero({ tareas, miembro, proyecto, clienteDe = {}, onAbrir, onNueva, 
       .filter((t) => t.estado === estado)
       // Done column only shows the last 14 days so it doesn't swallow the board.
       .filter((t) => estado !== 'completada' || !t.completada_at || ahora - new Date(t.completada_at).getTime() < CATORCE_DIAS)
-      .sort((a, b) => PRIORIDAD[a.prioridad].peso - PRIORIDAD[b.prioridad].peso || (a.fecha_limite || '9999').localeCompare(b.fecha_limite || '9999') || a.orden - b.orden);
+      .sort((a, b) => estado === 'completada'
+        // Done column: newest first, so what was just closed is on top.
+        ? (b.completada_at || '').localeCompare(a.completada_at || '')
+        : PRIORIDAD[a.prioridad].peso - PRIORIDAD[b.prioridad].peso || (a.fecha_limite || '9999').localeCompare(b.fecha_limite || '9999') || a.orden - b.orden);
 
   const soltar = (estado) => (e) => {
     e.preventDefault();
@@ -449,6 +458,8 @@ function Tablero({ tareas, miembro, proyecto, clienteDe = {}, onAbrir, onNueva, 
         {ideas}
         {COLUMNAS.map((col) => {
           const lista = porColumna(col.id);
+          const recortar = col.id === 'completada' && !verTodasCompletadas && lista.length > COMPLETADAS_VISIBLES;
+          const visibles = recortar ? lista.slice(0, COMPLETADAS_VISIBLES) : lista;
           return (
             <section
               key={col.id}
@@ -473,9 +484,18 @@ function Tablero({ tareas, miembro, proyecto, clienteDe = {}, onAbrir, onNueva, 
                 )}
               </header>
               <div className="space-y-2 min-h-[60px]">
-                {lista.map((t) => (
+                {visibles.map((t) => (
                   <Tarjeta key={t.id} t={t} miembro={miembro} proyecto={proyecto} cliente={clienteDe[t.cliente_id]} onAbrir={onAbrir} onEstado={(estado) => guardar.mutate({ id: t.id, estado })} />
                 ))}
+                {col.id === 'completada' && lista.length > COMPLETADAS_VISIBLES && (
+                  <button
+                    type="button"
+                    onClick={() => setVerTodasCompletadas((v) => !v)}
+                    className="w-full rounded-lg border border-white/10 py-1.5 text-xs text-[#9aafc3] hover:text-white hover:border-white/25"
+                  >
+                    {verTodasCompletadas ? 'Ver menos' : `Ver todas (${lista.length})`}
+                  </button>
+                )}
               </div>
             </section>
           );
@@ -524,7 +544,11 @@ function Tarjeta({ t, miembro, proyecto, cliente, onAbrir, onEstado }) {
             <CalendarClock className="w-3 h-3" /> {formatearFecha(t.fecha_limite)}
           </Pill>
         )}
-        <span className="ml-auto"><Avatar nombre={miembro[t.responsable_id]?.nombre} size={22} /></span>
+        <span className="ml-auto">
+          {t.grupal
+            ? <Pill color="#67c8f3" title="Tarea grupal: de todo el equipo"><Users className="w-3 h-3" /> Grupal</Pill>
+            : <Avatar nombre={miembro[t.responsable_id]?.nombre} size={22} />}
+        </span>
       </div>
       {/* Touch screens can't drag: change state from the card. */}
       <select
@@ -589,7 +613,7 @@ function Lista({ tareas, miembro, proyecto, clienteDe = {}, onAbrir }) {
               </td>
               <td className="px-3 py-2"><EstadoPill estado={t.estado} /></td>
               <td className="px-3 py-2"><PrioridadPill prioridad={t.prioridad} /></td>
-              <td className="px-3 py-2 text-[#9aafc3] whitespace-nowrap">{miembro[t.responsable_id]?.nombre || '—'}</td>
+              <td className="px-3 py-2 text-[#9aafc3] whitespace-nowrap">{t.grupal ? 'Grupal (todo el equipo)' : miembro[t.responsable_id]?.nombre || '—'}</td>
               <td className={`px-3 py-2 whitespace-nowrap ${estaVencida(t) ? 'text-red-300' : 'text-[#9aafc3]'}`}>{formatearFecha(t.fecha_limite) || '—'}</td>
               <td className="px-3 py-2 text-[#9aafc3] whitespace-nowrap">{formatearFecha(t.created_at)}</td>
             </tr>

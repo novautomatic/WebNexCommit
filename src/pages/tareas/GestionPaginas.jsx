@@ -2,7 +2,7 @@
 // react-query shares the cache with the tasks zone.
 import React from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { useClientes, useEquipo, useProyectoClientes, useProyectos, useTareasLista } from '../../hooks/tareas';
+import { useClientes, useEquipo, useProyectoClientes, useProyectoRepos, useProyectos, useTareasLista } from '../../hooks/tareas';
 import ProyectosVista from './ProyectosVista';
 import ClientesVista from './ClientesVista';
 import ClienteDashboard from './ClienteDashboard';
@@ -30,15 +30,17 @@ export function ProyectosPagina({ irA }) {
   const tareas = useTareasLista();
   const clientes = useClientes();
   const vinculos = useProyectoClientes();
+  const repos = useProyectoRepos();
   return (
     <>
-      <Encabezado titulo="Proyectos">Cada proyecto es un repositorio de GitHub; sus tareas nacen y se mueven allá.</Encabezado>
-      <Estado consultas={[proyectos, tareas, clientes, vinculos]}>
+      <Encabezado titulo="Proyectos">Cada proyecto tiene uno o más repositorios de GitHub; sus tareas nacen y se mueven allá.</Encabezado>
+      <Estado consultas={[proyectos, tareas, clientes, vinculos, repos]}>
         <ProyectosVista
           proyectos={proyectos.data ?? []}
           tareas={tareas.data ?? []}
           clientes={clientes.data ?? []}
           vinculos={vinculos.data ?? []}
+          repos={repos.data ?? []}
           onNuevaTarea={(id) => irA('tablero', { proyecto: id, nueva: id })}
           onVerProyecto={(id) => irA('tablero', { proyecto: id })}
         />

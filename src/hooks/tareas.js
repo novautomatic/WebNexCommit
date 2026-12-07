@@ -51,7 +51,9 @@ export function refGithub(t, proyecto) {
   if (proyecto?.tipo === 'area') return `${proyecto.nombre} #${t.numero}`;
   if (proyecto?.tipo === 'cliente') return `Cliente #${t.numero}`;
   if (!t.github_numero) return 'creando en GitHub…';
-  const repo = proyecto?.github_repo?.split('/')[1] || proyecto?.nombre || '';
+  // Con varios repos por proyecto, el nombre sale del issue (su URL), no del repo principal.
+  const delIssue = /github\.com\/[^/]+\/([^/]+)\/issues\//.exec(t.github_issue_url || '')?.[1];
+  const repo = delIssue || proyecto?.github_repo?.split('/')[1] || proyecto?.nombre || '';
   return `${repo}#${t.github_numero}`;
 }
 
@@ -142,41 +144,53 @@ export function useGuardarTarea() {
   const invalidar = useInvalidar();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, cliente_id, responsables, ...campos }) => {
+    mutationFn: async ({ id, cliente_id, grupal, mover_a_proyecto, ...campos }) => {
       // The associated client is local-only (never goes to GitHub): its own RPC.
       const asignarCliente = (tareaId) =>
         unwrap(supabase.rpc('tarea_asignar_cliente', { p_tarea: tareaId, p_cliente: cliente_id || null }));
       if (id) {
+        // «Grupal» también es solo local. Al pasar a grupal primero se quita el responsable
+        // (en GitHub, su etiqueta); al volver a individual se marca antes, para que el nuevo
+        // responsable reciba su aviso normal.
+        if (grupal === false) await unwrap(supabase.rpc('tarea_marcar_grupal', { p_tarea: id, p_grupal: false }));
         if (Object.keys(campos).length) await unwrap(supabase.rpc('tarea_actualizar', { p_tarea: id, p_cambios: campos }));
+        if (grupal === true) await unwrap(supabase.rpc('tarea_marcar_grupal', { p_tarea: id, p_grupal: true }));
         if (cliente_id !== undefined) await asignarCliente(id);
+        // Tarea de GitHub a otro proyecto = transferir el issue (va al final: GitHub le cambia el número).
+        if (mover_a_proyecto) await unwrap(supabase.rpc('tarea_mover_proyecto', { p_tarea: id, p_proyecto: mover_a_proyecto }));
         return null;
       }
-      // «Todos»: una tarea por persona (cada una con su aviso, su resumen diario y su estado).
-      // Una por una, para no mandar varias escrituras a GitHub a la vez.
-      const asignados = responsables?.length ? responsables : [campos.responsable_id];
-      let primera = null;
-      for (const responsable of asignados) {
-        const nuevaId = await unwrap(supabase.rpc('tarea_crear', {
+      // «Todos»: UNA tarea grupal (sin responsable) que avisa a todo el equipo.
+      const nuevaId = await unwrap(grupal
+        ? supabase.rpc('tarea_crear_grupal', {
           p_proyecto: campos.proyecto_id,
           p_titulo: campos.titulo,
           p_descripcion: campos.descripcion,
-          p_responsable: responsable,
+          p_prioridad: campos.prioridad,
+          p_estado: campos.estado,
+          p_fecha: campos.fecha_limite,
+          p_etiquetas: campos.etiquetas,
+        })
+        : supabase.rpc('tarea_crear', {
+          p_proyecto: campos.proyecto_id,
+          p_titulo: campos.titulo,
+          p_descripcion: campos.descripcion,
+          p_responsable: campos.responsable_id,
           p_prioridad: campos.prioridad,
           p_estado: campos.estado,
           p_fecha: campos.fecha_limite,
           p_etiquetas: campos.etiquetas,
         }));
-        if (cliente_id && nuevaId) await asignarCliente(nuevaId);
-        primera ??= nuevaId;
-      }
-      return primera;
+      if (cliente_id && nuevaId) await asignarCliente(nuevaId);
+      return nuevaId;
     },
     // Optimistic update so drag & drop feels instant.
-    onMutate: async ({ id, ...campos }) => {
+    onMutate: async ({ id, mover_a_proyecto, ...campos }) => {
       if (!id) return undefined;
       if (campos.cliente_id === '') campos.cliente_id = null;
+      if (mover_a_proyecto) campos.proyecto_id = mover_a_proyecto;
       // Only the client changed: nothing goes to GitHub, so don't show it as syncing.
-      const soloCliente = Object.keys(campos).every((k) => k === 'cliente_id');
+      const soloCliente = Object.keys(campos).every((k) => k === 'cliente_id' || k === 'grupal');
       await qc.cancelQueries({ queryKey: ['tareas', 'lista'] });
       const previa = qc.getQueryData(['tareas', 'lista']);
       qc.setQueryData(['tareas', 'lista'], (lista = []) =>
@@ -247,6 +261,42 @@ export function useGuardarProyecto() {
         : unwrap(supabase.from('proyectos').insert(campos).select().single()),
     onSettled: () => invalidar('proyectos'),
   });
+}
+
+// Todos los repos de GitHub de cada proyecto (el de orden 0 es el principal, donde se crean
+// las tareas nuevas). Migración 20261203140000_proyectos_varios_repos_y_borrar.sql.
+export function useProyectoRepos() {
+  return useQuery({
+    queryKey: ['tareas', 'proyecto_repos'],
+    queryFn: () => unwrap(supabase.from('proyecto_repos').select('proyecto_id, repo, orden').order('orden')),
+  });
+}
+
+export function useGuardarRepos() {
+  const invalidar = useInvalidar();
+  return useMutation({
+    mutationFn: ({ proyecto_id, repos }) => unwrap(supabase.rpc('proyecto_guardar_repos', { p_proyecto: proyecto_id, p_repos: repos })),
+    onSettled: () => invalidar('proyectos', 'proyecto_repos'),
+  });
+}
+
+// Solo proyectos sin tareas, sin claves en la bóveda y no internos (la base lo comprueba y explica).
+export function useBorrarProyecto() {
+  const invalidar = useInvalidar();
+  return useMutation({
+    mutationFn: (id) => unwrap(supabase.rpc('proyecto_borrar', { p_proyecto: id })),
+    onSettled: () => invalidar('proyectos', 'proyecto_repos', 'proyecto_clientes', 'lista'),
+  });
+}
+
+// «dueño/repo» a partir de una URL de GitHub o del propio «dueño/repo» (null si no es válido).
+export function normalizarRepo(texto) {
+  const r = String(texto || '')
+    .trim()
+    .replace(/^(https?:\/\/)?(www\.)?github\.com\//i, '')
+    .replace(/^([^/]+\/[^/]+)\/(issues|pulls?|tree|blob|wiki|actions|releases)(\/.*)?$/i, '$1')
+    .replace(/(\.git)?\/*$/, '');
+  return /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(r) ? r : null;
 }
 
 export function useBorrarTareaArea() {

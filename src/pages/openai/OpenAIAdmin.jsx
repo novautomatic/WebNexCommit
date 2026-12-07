@@ -11,6 +11,7 @@ import { AlertTriangle, Bot, Coins, KeyRound, MessagesSquare, Receipt, Save, Wan
 import { supabase } from '../../lib/supabaseClient';
 import { CREADOR_API } from '../../config/creador';
 import { ErrorBox, btnPrimary, card, inputClass, labelClass } from '../tareas/ui';
+import BotsEstado from './BotsEstado';
 
 const API = CREADOR_API.replace(/\/creador$/, '');
 
@@ -336,6 +337,8 @@ export default function OpenAIAdmin() {
         </div>
         {data && <TipoCambio key={tasa} tasa={tasa} />}
       </div>
+
+      <BotsEstado />
 
       <div className="flex flex-wrap items-center gap-2">
         {RANGOS.map((r) => (
