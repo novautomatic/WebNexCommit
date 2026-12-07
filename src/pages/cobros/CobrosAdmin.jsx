@@ -5,14 +5,14 @@
 //   Por enviar  correos al cliente que esperan aprobación (nada sale solo)
 //   Clientes    estado de cuenta de cada cliente (cobros, pagos, saldo)
 //   Contratos   mensualidades, proyectos en cuotas y cotizaciones aceptadas sin plan
-//   Configuración  datos de transferencia, plazo y recordatorio
-// Montos NETOS en la base; IVA 19 % y total los calcula Postgres. El cron
+//   Configuración  datos de transferencia, cuentas de los socios, plazo y recordatorio
+// Montos NETOS en la base; IVA 19 % (solo «pago directo») y total los calcula Postgres. El cron
 // `cobros-generar` crea los cobros del mes y los borradores de correo.
 import React, { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import {
-  useCobrosConfig, useCobrosMensuales, useCorreosCobro, useCotizacionesAceptadas, usePagos, usePlanesCobro, useTodosCobros,
+  useCobrosConfig, useCobrosMensuales, useCorreosCobro, useCuentasCobro, useCotizacionesAceptadas, usePagos, usePlanesCobro, useTodosCobros,
 } from '../../hooks/cobros';
 import { useClientes, useEquipo, useMiEquipoId } from '../../hooks/tareas';
 import { ErrorBox, btnGhost, btnPrimary } from '../tareas/ui';
@@ -49,7 +49,8 @@ export default function CobrosAdmin() {
   const planes = usePlanesCobro();
   const correos = useCorreosCobro();
   const cotizaciones = useCotizacionesAceptadas();
-  const consultas = [config, clientes, cobros, pagos, mensuales, planes, correos];
+  const cuentas = useCuentasCobro();
+  const consultas = [config, clientes, cobros, pagos, mensuales, planes, correos, cuentas];
 
   const esDueno = (equipo.data || []).some((m) => m.id === yo.data && m.rol === 'dueno');
   if (equipo.isLoading || yo.isLoading) return <p className="text-sm text-[#9aafc3]">Cargando…</p>;
@@ -58,7 +59,7 @@ export default function CobrosAdmin() {
   const error = consultas.find((q) => q.error)?.error;
   if (error) {
     const faltaSql = /does not exist|schema cache|column/i.test(error.message);
-    return <ErrorBox error={faltaSql ? new Error('Faltan las migraciones de cobros en Supabase (20261207160100 a 160600).') : error} />;
+    return <ErrorBox error={faltaSql ? new Error('Faltan migraciones de cobros en Supabase (20261207160100 a 160600 y 20261207180100 a 180200).') : error} />;
   }
   if (consultas.some((q) => q.isLoading)) return <p className="text-sm text-[#9aafc3]">Cargando…</p>;
 
@@ -72,6 +73,7 @@ export default function CobrosAdmin() {
     planes: planes.data || [],
     correos: correos.data || [],
     cotizaciones: cotizaciones.data || [],
+    cuentas: cuentas.data || [],
   };
   const abrir = {
     editar: (cobro) => setModal({ tipo: 'cobro', cobro }),

@@ -1,12 +1,18 @@
 // Utilidades del panel → Cobros. Los montos en la base son NETOS; IVA y total
-// los calcula Postgres (columnas `iva` y `total`), con la misma regla que aquí.
+// los calcula Postgres (columnas `iva` y `total`), con la misma regla que aquí:
+// IVA 19 % solo en la modalidad «directo».
 export const IVA = 0.19;
+export const MODALIDADES = {
+  directo: { label: 'Pago directo', detalle: 'A la empresa: neto + IVA, transferencia a la cuenta de la empresa' },
+  indirecto: { label: 'Pago indirecto', detalle: 'Sin IVA, transferencia a la cuenta de un socio' },
+};
+export const nombreCuenta = (cuentas, id) => cuentas?.find((c) => c.id === id)?.nombre || 'socio';
 export const ULTIMO_DIA = 31;
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 
 export const pesos = (n) => `$${Math.round(Number(n || 0)).toLocaleString('es-CL')}`;
 export const soloNumero = (v) => Number(String(v ?? '').replace(/\D/g, '')) || 0;
-export const conIva = (neto) => neto + Math.round(neto * IVA);
+export const conIva = (neto, modalidad = 'directo') => neto + (modalidad === 'directo' ? Math.round(neto * IVA) : 0);
 export const hoySantiago = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
 export const periodoDe = (iso) => iso.slice(0, 7);
 export const nombreMes = (periodo) => {

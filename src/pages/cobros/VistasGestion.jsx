@@ -4,19 +4,26 @@
 import React, { useState } from 'react';
 import { FileSignature, Pencil, Plus, Repeat, Send, Trash2, X } from 'lucide-react';
 import {
-  useBorrarPlan, useEnviarCorreoCobro, useGuardarConfigCobros, useGuardarCorreo,
+  useBorrarCuentaCobro, useBorrarPlan, useEnviarCorreoCobro, useGuardarConfigCobros, useGuardarCorreo, useGuardarCuentaCobro,
 } from '../../hooks/cobros';
 import { ErrorBox, Pill, btnGhost, btnPrimary, card, inputClass, labelClass } from '../tareas/ui';
-import { ESTADO_CORREO, estadoVisible, fechaCorta, nombreCliente, pesos, textoDia } from './comun';
+import { ESTADO_CORREO, estadoVisible, fechaCorta, nombreCliente, nombreCuenta, pesos, textoDia } from './comun';
 
 // ─── Por enviar ───────────────────────────────────────────────────────────────
-function DatosTransferencia({ config }) {
-  const filas = [['Titular', config?.titular], ['RUT', config?.rut], ['Banco', config?.banco], ['Tipo de cuenta', config?.tipo_cuenta],
-    ['N° de cuenta', config?.numero_cuenta], ['Correo para el comprobante', config?.correo_pagos]].filter(([, v]) => v?.trim());
-  if (!filas.length) return <p className="text-xs text-red-300">Faltan los datos de transferencia: complétalos en «Configuración».</p>;
+// Pago indirecto: la cuenta del socio del cobro; directo: la de la empresa.
+function DatosTransferencia({ config, cobro, cuentas }) {
+  const indirecto = cobro?.modalidad === 'indirecto';
+  const cta = indirecto ? cuentas.find((c) => c.id === cobro.cuenta_id) : config;
+  const filas = [['Titular', cta?.titular], ['RUT', cta?.rut], ['Banco', cta?.banco], ['Tipo de cuenta', cta?.tipo_cuenta],
+    ['N° de cuenta', cta?.numero_cuenta], ['Correo para el comprobante', cta?.correo_pagos]].filter(([, v]) => v?.trim());
+  if (!filas.length) {
+    return <p className="text-xs text-red-300">Faltan los datos de transferencia {indirecto ? 'de la cuenta del socio' : 'de la empresa'}: complétalos en «Configuración».</p>;
+  }
   return (
     <div className="rounded-lg bg-white/5 p-3 text-xs text-[#c8d6e5]">
-      <div className="mb-1 font-medium text-white">Datos para transferir (se agregan al enviar)</div>
+      <div className="mb-1 font-medium text-white">
+        Datos para transferir (se agregan al enviar){indirecto ? ` · pago indirecto, cuenta de ${cta?.nombre}` : ' · pago directo, cuenta de la empresa'}
+      </div>
       {filas.map(([k, v]) => <div key={k}><span className="text-[#9aafc3]">{k}:</span> {v}</div>)}
     </div>
   );
@@ -59,7 +66,7 @@ function Borrador({ correo, cobro, d }) {
         <textarea className={`${inputClass} min-h-[220px] font-mono text-xs`} value={c.cuerpo} onChange={(ev) => setC((x) => ({ ...x, cuerpo: ev.target.value }))} />
         <p className="mt-1 text-[11px] text-[#9aafc3]">Si lo editas, deja de actualizarse solo cuando cambien los montos.</p>
       </div>
-      <DatosTransferencia config={d.config} />
+      <DatosTransferencia config={d.config} cobro={cobro} cuentas={d.cuentas} />
       {cobro?.factura_path ? (
         <label className="flex items-center gap-2 text-sm text-white">
           <input type="checkbox" checked={c.adjuntar_factura} onChange={(ev) => setC((x) => ({ ...x, adjuntar_factura: ev.target.checked }))} />
@@ -159,7 +166,7 @@ export function VistaContratos({ d, abrir }) {
                 <button type="button" className={btnGhost} onClick={() => abrir.mensual(cm)} aria-label="Editar"><Pencil className="w-4 h-4" /></button>
               </div>
               <div className="mt-2 text-lg font-semibold text-white">
-                {pesos(cm.monto_fijo)} <span className="text-sm font-normal text-[#9aafc3]">neto{cm.tiene_extra ? ` + ${cm.extra_detalle?.toLowerCase()}` : ''}</span>
+                {pesos(cm.monto_fijo)} <span className="text-sm font-normal text-[#9aafc3]">{cm.modalidad === 'indirecto' ? `sin IVA · a ${nombreCuenta(d.cuentas, cm.cuenta_id)}` : 'neto'}{cm.tiene_extra ? ` + ${cm.extra_detalle?.toLowerCase()}` : ''}</span>
               </div>
               <div className="mt-1 text-xs text-[#9aafc3]">Se cobra {textoDia(cm.dia_cobro)}, {cm.plazo_dias} días de plazo. Desde {fechaCorta(cm.inicio)}.</div>
             </div>
@@ -233,10 +240,11 @@ export function VistaConfig({ d }) {
     guardar.mutate({ ...campos, plazo_dias: Number(c.plazo_dias) || 0, recordar_dias: Number(c.recordar_dias) || 0, firma: c.firma?.trim() || 'Equipo NexCommit' });
   };
   return (
+    <div className="space-y-4">
     <form onSubmit={enviar} className={`${card} p-5 space-y-4 max-w-3xl`}>
       <div>
-        <h2 className="text-lg font-semibold text-white">Datos de transferencia</h2>
-        <p className="text-sm text-[#9aafc3]">Van al final de cada correo de cobro. Quedan solo en la base (este repositorio es público).</p>
+        <h2 className="text-lg font-semibold text-white">Datos de transferencia de la empresa (pago directo)</h2>
+        <p className="text-sm text-[#9aafc3]">Van al final de cada correo de un cobro directo (con IVA). Quedan solo en la base (este repositorio es público).</p>
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         {CAMPOS.map(([k, label, ph]) => (
@@ -267,5 +275,88 @@ export function VistaConfig({ d }) {
       {guardar.isSuccess && <p className="text-sm text-green-300">Guardado.</p>}
       <button className={btnPrimary} disabled={guardar.isPending}>Guardar</button>
     </form>
+    <CuentasSocios cuentas={d.cuentas} cobros={d.cobros} mensuales={d.mensuales} />
+    </div>
+  );
+}
+
+// ─── Cuentas de los socios (pago indirecto: sin IVA) ─────────────────────────
+function CuentaSocio({ inicial, enUso, onListo }) {
+  const guardar = useGuardarCuentaCobro();
+  const borrar = useBorrarCuentaCobro();
+  const nueva = !inicial?.id;
+  const [c, setC] = useState(() => ({ nombre: '', activo: true, ...inicial }));
+  const enviar = async (ev) => {
+    ev.preventDefault();
+    const campos = Object.fromEntries(CAMPOS.map(([k]) => [k, c[k]?.trim() || null]));
+    await guardar.mutateAsync({ ...(nueva ? {} : { id: c.id }), ...campos, nombre: c.nombre.trim(), activo: c.activo });
+    onListo();
+  };
+  const eliminar = async () => {
+    if (!window.confirm(`¿Borrar la cuenta «${c.nombre}»?`)) return;
+    await borrar.mutateAsync(c.id);
+    onListo();
+  };
+  return (
+    <form onSubmit={enviar} className="rounded-lg border border-white/10 bg-white/5 p-3 space-y-3">
+      <div>
+        <label className={labelClass}>Nombre en el panel (socio)</label>
+        <input className={inputClass} value={c.nombre} onChange={(e) => setC((v) => ({ ...v, nombre: e.target.value }))} placeholder="Cuenta de …" required />
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        {CAMPOS.map(([k, label]) => (
+          <div key={k}>
+            <label className={labelClass}>{k === 'correo_pagos' ? 'Correo para el comprobante (también recibe las respuestas)' : label}</label>
+            <input className={inputClass} value={c[k] || ''} onChange={(e) => setC((v) => ({ ...v, [k]: e.target.value }))} />
+          </div>
+        ))}
+      </div>
+      <label className="flex items-center gap-2 text-sm text-white">
+        <input type="checkbox" checked={c.activo} onChange={(e) => setC((v) => ({ ...v, activo: e.target.checked }))} />
+        Activa (se puede elegir en cobros nuevos)
+      </label>
+      <ErrorBox error={guardar.error || borrar.error} />
+      <div className="flex flex-wrap justify-between gap-2">
+        {!nueva && !enUso
+          ? <button type="button" className={`${btnGhost} text-red-300`} onClick={eliminar}><Trash2 className="w-4 h-4" /> Borrar</button>
+          : <span className="text-xs text-[#9aafc3]">{enUso ? 'Tiene cobros o mensualidades: no se puede borrar, desactívala.' : ''}</span>}
+        <div className="flex gap-2">
+          <button type="button" className={btnGhost} onClick={onListo}>Cancelar</button>
+          <button className={btnPrimary} disabled={guardar.isPending}>Guardar</button>
+        </div>
+      </div>
+    </form>
+  );
+}
+
+function CuentasSocios({ cuentas, cobros, mensuales }) {
+  const [editando, setEditando] = useState(null);   // id, 'nueva' o null
+  const enUso = (id) => cobros.some((x) => x.cuenta_id === id) || mensuales.some((x) => x.cuenta_id === id);
+  return (
+    <section className={`${card} p-5 space-y-3 max-w-3xl`}>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 className="text-lg font-semibold text-white">Cuentas de los socios (pago indirecto)</h2>
+          <p className="text-sm text-[#9aafc3]">
+            Un cobro «indirecto» va sin IVA y se transfiere a una de estas cuentas: el correo al cliente lleva sus datos en vez de los de la empresa.
+          </p>
+        </div>
+        {editando !== 'nueva' && <button type="button" className={btnGhost} onClick={() => setEditando('nueva')}><Plus className="w-4 h-4" /> Agregar cuenta</button>}
+      </div>
+      {editando === 'nueva' && <CuentaSocio onListo={() => setEditando(null)} />}
+      {!cuentas.length && editando !== 'nueva' && <p className="text-sm text-[#9aafc3]">Todavía no hay cuentas de socios.</p>}
+      {cuentas.map((c) => (editando === c.id
+        ? <CuentaSocio key={c.id} inicial={c} enUso={enUso(c.id)} onListo={() => setEditando(null)} />
+        : (
+          <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white/5 p-3">
+            <div className="text-sm">
+              <span className="text-white">{c.nombre}</span>
+              {!c.activo && <Pill color="#9aafc3">Inactiva</Pill>}
+              <span className="text-[#9aafc3]"> · {[c.banco, c.tipo_cuenta, c.numero_cuenta].filter(Boolean).join(' · ') || 'faltan los datos'}</span>
+            </div>
+            <button type="button" className={btnGhost} onClick={() => setEditando(c.id)} aria-label={`Editar ${c.nombre}`}><Pencil className="w-4 h-4" /></button>
+          </div>
+        )))}
+    </section>
   );
 }
