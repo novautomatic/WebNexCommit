@@ -377,6 +377,9 @@ export function ClienteForm({ cliente, proyectos, vinculados, onClose }) {
   // One input per website; always at least one empty row to type in.
   const [sitios, setSitios] = useState(() => (cliente.sitios?.length ? [...cliente.sitios] : ['']));
   const [errorSitios, setErrorSitios] = useState('');
+  // Other emails of this client: only used to recognise its meetings in the Google Calendar.
+  const [extras, setExtras] = useState(() => (cliente.correos_extra?.length ? [...cliente.correos_extra] : ['']));
+  const [errorExtras, setErrorExtras] = useState('');
   const [retirar, setRetirar] = useState(false);
   const [seleccion, setSeleccion] = useState(new Set(vinculados));
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }));
@@ -395,6 +398,18 @@ export function ClienteForm({ cliente, proyectos, vinculados, onClose }) {
       setErrorSitios(`Revisa esta dirección: «${malos[0]}». Escríbela como dyetales.cl o https://dyetales.cl`);
       return;
     }
+    setErrorExtras('');
+    const extrasEscritos = extras.map((x) => x.trim().toLowerCase()).filter(Boolean);
+    const extraMalo = extrasEscritos.find((x) => !/^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,24}$/.test(x));
+    if (extraMalo) {
+      setErrorExtras(`Revisa este correo: «${extraMalo}».`);
+      return;
+    }
+    if (extrasEscritos.length > 10) {
+      setErrorExtras('Máximo 10 correos adicionales.');
+      return;
+    }
+    const extrasFinal = [...new Set(extrasEscritos)].filter((x) => x !== f.email.trim().toLowerCase());
     const validos = [...new Set(escritos.map(normalizarSitio))];
     if (!validos.length && !f.sin_web) {
       setErrorSitios('Agrega al menos una página web del cliente, o marca «Aún no tiene web».');
@@ -411,6 +426,8 @@ export function ClienteForm({ cliente, proyectos, vinculados, onClose }) {
       activo: f.activo,
       sitios: validos,
       sin_web: validos.length ? false : f.sin_web,
+      // Only sent when it changed, so saving a client still works before its migration has run.
+      ...(extrasFinal.join(',') !== (cliente.correos_extra ?? []).join(',') ? { correos_extra: extrasFinal } : {}),
       // The panel can only withdraw promotions; granting them is the client's call.
       ...(retirar ? { acepta_marketing: false } : {}),
       // Only sent when it changed: the database stamps the date and logs it as proof.
@@ -457,6 +474,35 @@ export function ClienteForm({ cliente, proyectos, vinculados, onClose }) {
             <label className={labelClass} htmlFor="c-tel">Teléfono</label>
             <input id="c-tel" className={inputClass} value={f.telefono} onChange={set('telefono')} inputMode="tel" />
           </div>
+        </div>
+        <div>
+          <span className={labelClass}>Otros correos del cliente (opcional)</span>
+          <div className="space-y-2">
+            {extras.map((x, i) => (
+              <div key={i} className="flex gap-2">
+                <input
+                  type="email"
+                  className={inputClass}
+                  value={x}
+                  onChange={(e) => setExtras((l) => l.map((y, j) => (j === i ? e.target.value : y)))}
+                  placeholder="otro@correo.com"
+                  aria-label={`Otro correo ${i + 1}`}
+                />
+                {extras.length > 1 && (
+                  <button type="button" onClick={() => setExtras((l) => l.filter((_, j) => j !== i))} className="text-[#9aafc3] hover:text-white" aria-label="Quitar este correo">
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+          <button type="button" onClick={() => setExtras((l) => [...l, ''])} className="text-xs text-[#9aafc3] hover:text-white flex items-center gap-1 mt-2">
+            <Plus className="w-3.5 h-3.5" /> Otro correo
+          </button>
+          <p className="text-[11px] text-[#9aafc3] mt-1">
+            Solo sirven para reconocer sus reuniones del calendario: si invitas a cualquiera de estos correos, la reunión cae en este cliente. No reciben correos de NexCommit.
+          </p>
+          {errorExtras && <p className="text-xs text-red-300 mt-1">{errorExtras}</p>}
         </div>
         <div>
           <span className={labelClass}>Páginas web *</span>
