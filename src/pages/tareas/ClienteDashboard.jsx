@@ -13,6 +13,7 @@ import {
 } from '../../hooks/clienteDashboard';
 import { useAccionesEquipo } from '../../hooks/archivosCliente';
 import ExploradorArchivos from '../../components/ExploradorArchivos';
+import { DocumentosClave, Reuniones } from './ClienteReunionesDocs';
 import { ClienteForm, SitiosFila } from './ClientesVista';
 import { ErrorBox, Pill, btnGhost, btnPrimary, card } from './ui';
 
@@ -103,6 +104,10 @@ export default function ClienteDashboard({ cliente, proyectos, vinculos, tareas,
         <>
           <Indicadores cliente={cliente} d={d} internas={internas} />
           <PorRevisar respuestas={d.respuestas} />
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
+            <Reuniones clienteId={cliente.id} reuniones={d.reuniones} error={d.reunionesError} />
+            <DocumentosClave clienteId={cliente.id} documentos={d.documentos} />
+          </div>
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
             <Tareas d={d} internas={internas} irA={irA} />
             <Contactos contactos={d.contactos} irA={irA} />
