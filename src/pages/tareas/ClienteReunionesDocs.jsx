@@ -12,7 +12,7 @@ import { useBorrarReunion, useGuardarReunion, useMoverReunion } from '../../hook
 import { useClientes } from '../../hooks/tareas';
 import { abrirDocumento, textoError, useAccionesEquipo } from '../../hooks/archivosCliente';
 import { ErrorBox, Modal, Pill, btnGhost, btnPrimary, card, inputClass, labelClass } from './ui';
-import { EstadoCalendario, EventosSinCliente } from './CalendarioReuniones';
+import { EstadoCalendario } from './CalendarioReuniones';
 import { cuando, horario, separarReuniones, tieneTexto } from './reunionesCalendario';
 
 const hoy = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
@@ -53,7 +53,7 @@ export function Reuniones({ clienteId, reuniones, error }) {
   return (
     <Seccion
       titulo="Reuniones"
-      nota="Lo que se habló con el cliente. Es interno: el cliente no lo ve. Las reuniones que agendas en el calendario de nexcommit@gmail.com con el cliente aparecen solas: cuando pasen, anota lo que se habló."
+      nota="Lo que se habló con el cliente. Es interno: el cliente no lo ve. Las reuniones que agendas en el calendario de nexcommit@gmail.com con el cliente aparecen solas: cuando pasen, anota lo que se habló. Las que no reconocemos quedan en la lista «Todos los clientes» hasta que las asignes."
       extra={!error && (
         <button type="button" className={btnPrimary} onClick={() => setEditando('nueva')}>
           <Plus className="w-4 h-4" /> Anotar reunión
@@ -64,7 +64,6 @@ export function Reuniones({ clienteId, reuniones, error }) {
       <ErrorBox error={borrar.error} />
       {!error && (
         <div className="space-y-3 mb-3">
-          <EventosSinCliente clientes={clientes.data} />
           <EstadoCalendario />
         </div>
       )}
