@@ -1,7 +1,8 @@
 // Data layer for the per-client dashboard (panel → Clientes → click a client).
 // Migrations 20261022170100…170400_dashboard_cliente_*.sql: webs, documents and
 // client replies read from Gmail; 20261207130000_cliente_reuniones_y_documentos_clave.sql:
-// meeting notes + key documents (contract…). Everything else comes from tables the team
+// meeting notes + key documents (contract…); 20261207170100…170400_calendario_reuniones_*.sql:
+// meetings that come from the Google Calendar of nexcommit@gmail.com. Everything else comes from tables the team
 // can already read (contacts, client tasks, emails, consents, reviews).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabaseClient';
@@ -19,7 +20,11 @@ export function useClienteDashboard(clienteId) {
     refetchInterval: 60000,
     queryFn: async () => {
       // Best effort: pull fresh replies / email statuses before reading them.
-      await Promise.allSettled([supabase.rpc('procesar_correos_clientes'), supabase.rpc('procesar_avisos_tareas_cliente')]);
+      await Promise.allSettled([
+        supabase.rpc('procesar_correos_clientes'), supabase.rpc('procesar_avisos_tareas_cliente'),
+        // Google Calendar: processes the last read and asks for the next one (max. one request every 3 min).
+        supabase.rpc('leer_calendario_reuniones'),
+      ]);
       const [contactos, tareasCliente, correos, consentimientos, respuestas, documentos, resenas, carpetas, reunionesRes] = await Promise.all([
         unwrap(supabase.from('cliente_contactos').select('*').eq('cliente_id', clienteId).order('nombre')),
         unwrap(supabase.from('tareas_cliente')
@@ -92,6 +97,61 @@ export function useResolverRespuesta() {
   });
 }
 
+const FALTA_TABLA = ['42P01', 'PGRST205'];
+
+/** Calendar events with external guests that match no client yet (all clients). Fail-soft. */
+export function useCalendarioPendientes() {
+  return useQuery({
+    queryKey: ['cliente-dashboard', 'calendario-pendientes'],
+    refetchInterval: 120000,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('calendario_pendientes').select('*').eq('estado', 'pendiente').order('inicio');
+      return error ? [] : data;
+    },
+  });
+}
+
+/** Last read of the calendar (to show «revisado hace X min» or the Google error). Fail-soft. */
+export function useEstadoCalendario() {
+  return useQuery({
+    queryKey: ['cliente-dashboard', 'calendario-lectura'],
+    refetchInterval: 60000,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('calendario_lecturas').select('*').in('estado', ['ok', 'error'])
+        .order('created_at', { ascending: false }).limit(1).maybeSingle();
+      if (error) return FALTA_TABLA.includes(error.code) ? { sinMigracion: true } : null;
+      return data;
+    },
+  });
+}
+
+/** Pick the client of a calendar event (and remember its guests' emails for next time). */
+export function useAsignarEvento() {
+  const invalidar = useInvalidar();
+  return useMutation({
+    mutationFn: ({ evento, clienteId, recordar }) =>
+      unwrap(supabase.rpc('calendario_asignar', { p_evento: evento, p_cliente: clienteId, p_recordar: recordar })),
+    onSettled: invalidar,
+  });
+}
+
+/** Drop a calendar event (siempre = also every future event of those same guests). */
+export function useIgnorarEvento() {
+  const invalidar = useInvalidar();
+  return useMutation({
+    mutationFn: ({ evento, siempre }) => unwrap(supabase.rpc('calendario_ignorar', { p_evento: evento, p_siempre: siempre })),
+    onSettled: invalidar,
+  });
+}
+
+export function useMoverReunion() {
+  const invalidar = useInvalidar();
+  return useMutation({
+    mutationFn: ({ id, clienteId }) => unwrap(supabase.rpc('calendario_reunion_mover', { p_reunion: id, p_cliente: clienteId })),
+    onSettled: invalidar,
+  });
+}
+
 /** Create (id null) or edit a meeting note. Internal only: the client never sees it. */
 export function useGuardarReunion() {
   const invalidar = useInvalidar();
@@ -99,7 +159,7 @@ export function useGuardarReunion() {
     mutationFn: ({ id, clienteId, fecha, titulo, asistentes, notas, acuerdos }) =>
       unwrap(supabase.rpc('cliente_reunion_guardar', {
         p_id: id ?? null, p_cliente: clienteId, p_fecha: fecha || null, p_titulo: titulo || null,
-        p_asistentes: asistentes || null, p_notas: notas, p_acuerdos: acuerdos || null,
+        p_asistentes: asistentes || null, p_notas: notas || null, p_acuerdos: acuerdos || null,
       })),
     onSettled: invalidar,
   });

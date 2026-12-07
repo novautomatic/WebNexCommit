@@ -1,14 +1,19 @@
 // Two sections of the per-client dashboard (panel → Clientes → a client):
 //   · Reuniones: what was said in each meeting (date, who, notes, agreements). Internal only.
+//     Meetings scheduled in the Google Calendar of nexcommit@gmail.com (with external guests) show
+//     up on their own: «Próximas», then «Por anotar» once they are over, then the history.
 //   · Contrato y documentos clave: contract, quotes and other relevant files, attached in one
 //     place. They are the same files as the «Documentos» explorer below (same private bucket and
 //     visibility rule: internal unless marked «Lo ve el cliente»).
-// Migration: 20261207130000_cliente_reuniones_y_documentos_clave.sql.
+// Migrations: 20261207130000_cliente_reuniones_y_documentos_clave.sql, 20261207170100…170400_calendario_reuniones_*.sql.
 import React, { useState } from 'react';
-import { Download, Eye, EyeOff, FileText, Pencil, Plus, Trash2, Upload } from 'lucide-react';
-import { useBorrarReunion, useGuardarReunion } from '../../hooks/clienteDashboard';
+import { CalendarDays, Download, Eye, EyeOff, FileText, Pencil, Plus, Trash2, Upload, Video } from 'lucide-react';
+import { useBorrarReunion, useGuardarReunion, useMoverReunion } from '../../hooks/clienteDashboard';
+import { useClientes } from '../../hooks/tareas';
 import { abrirDocumento, textoError, useAccionesEquipo } from '../../hooks/archivosCliente';
 import { ErrorBox, Modal, Pill, btnGhost, btnPrimary, card, inputClass, labelClass } from './ui';
+import { EstadoCalendario, EventosSinCliente } from './CalendarioReuniones';
+import { cuando, horario, separarReuniones, tieneTexto } from './reunionesCalendario';
 
 const hoy = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
 const fechaCorta = (iso) => new Date(iso).toLocaleDateString('es-CL', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -32,16 +37,23 @@ function Seccion({ titulo, nota, extra, children }) {
 export function Reuniones({ clienteId, reuniones, error }) {
   const [editando, setEditando] = useState(null); // null | 'nueva' | a meeting
   const borrar = useBorrarReunion();
-  const [ultima, ...anteriores] = reuniones;
+  const clientes = useClientes();
+  const { proximas, porAnotar, historial } = separarReuniones(reuniones);
+  const [ultima, ...anteriores] = historial;
+  const hayAlgo = reuniones.length > 0;
 
   const quitar = (r) => {
-    if (window.confirm(`¿Borrar las notas de la reunión del ${fechaCorta(`${r.fecha}T12:00:00`)}? No se puede deshacer.`)) borrar.mutate(r.id);
+    const texto = r.origen === 'calendario'
+      ? `¿Quitar «${r.titulo || 'esta reunión'}» de las reuniones de este cliente?${tieneTexto(r) ? ' Se pierden las notas que escribiste.' : ''} Sigue en Google Calendar y no volverá a aparecer aquí.`
+      : `¿Borrar las notas de la reunión del ${fechaCorta(`${r.fecha}T12:00:00`)}? No se puede deshacer.`;
+    if (window.confirm(texto)) borrar.mutate(r.id);
   };
+  const acciones = (r) => ({ onEditar: () => setEditando(r), onBorrar: () => quitar(r) });
 
   return (
     <Seccion
       titulo="Reuniones"
-      nota="Lo que se habló con el cliente. Es interno: el cliente no lo ve. Anota cada reunión; arriba queda siempre la última."
+      nota="Lo que se habló con el cliente. Es interno: el cliente no lo ve. Las reuniones que agendas en el calendario de nexcommit@gmail.com con el cliente aparecen solas: cuando pasen, anota lo que se habló."
       extra={!error && (
         <button type="button" className={btnPrimary} onClick={() => setEditando('nueva')}>
           <Plus className="w-4 h-4" /> Anotar reunión
@@ -50,12 +62,38 @@ export function Reuniones({ clienteId, reuniones, error }) {
     >
       {error && <p className="text-sm text-amber-200 rounded-lg border border-amber-400/40 bg-amber-400/5 px-3 py-2">{error}</p>}
       <ErrorBox error={borrar.error} />
-      {!error && !ultima && <p className="text-sm text-[#9aafc3]">Todavía no hay reuniones anotadas.</p>}
+      {!error && (
+        <div className="space-y-3 mb-3">
+          <EventosSinCliente clientes={clientes.data} />
+          <EstadoCalendario />
+        </div>
+      )}
+      {!error && !hayAlgo && <p className="text-sm text-[#9aafc3]">Todavía no hay reuniones anotadas.</p>}
+
+      {porAnotar.length > 0 && (
+        <div className="mb-4 space-y-2">
+          <p className="text-[11px] uppercase tracking-wide text-amber-300">Por anotar ({porAnotar.length})</p>
+          {porAnotar.map((r) => (
+            <FilaCalendario key={r.id} r={r} destacada onAbrir={() => setEditando(r)} onBorrar={() => quitar(r)}
+              boton="Anotar lo que se habló" />
+          ))}
+        </div>
+      )}
+
+      {proximas.length > 0 && (
+        <div className="mb-4 space-y-2">
+          <p className="text-[11px] uppercase tracking-wide text-[#67c8f3]">Próximas ({proximas.length})</p>
+          {proximas.map((r) => (
+            <FilaCalendario key={r.id} r={r} onAbrir={() => setEditando(r)} onBorrar={() => quitar(r)}
+              boton={tieneTexto(r) ? 'Ver notas' : 'Preparar notas'} />
+          ))}
+        </div>
+      )}
 
       {ultima && (
         <>
           <p className="text-[11px] uppercase tracking-wide text-[#67c8f3] mb-1.5">Última reunión</p>
-          <Nota r={ultima} onEditar={() => setEditando(ultima)} onBorrar={() => quitar(ultima)} />
+          <Nota r={ultima} {...acciones(ultima)} clientes={clientes.data} clienteId={clienteId} />
         </>
       )}
 
@@ -67,9 +105,10 @@ export function Reuniones({ clienteId, reuniones, error }) {
               <summary className="cursor-pointer px-3 py-2 text-sm text-white flex flex-wrap items-center gap-x-3">
                 <span>{fechaCorta(`${r.fecha}T12:00:00`)}</span>
                 {r.titulo && <span className="text-[#9aafc3] truncate">{r.titulo}</span>}
+                {r.cancelada_at && <Pill color="#94a3b8">Cancelada</Pill>}
               </summary>
               <div className="px-3 pb-3">
-                <Nota r={r} onEditar={() => setEditando(r)} onBorrar={() => quitar(r)} sinBorde />
+                <Nota r={r} {...acciones(r)} clientes={clientes.data} clienteId={clienteId} sinBorde />
               </div>
             </details>
           ))}
@@ -87,13 +126,43 @@ export function Reuniones({ clienteId, reuniones, error }) {
   );
 }
 
-function Nota({ r, onEditar, onBorrar, sinBorde }) {
+// A calendar meeting that is coming up or still has nothing written: one click opens the notes.
+function FilaCalendario({ r, destacada, onAbrir, onBorrar, boton }) {
+  return (
+    <article className={`rounded-lg border p-3 ${destacada ? 'border-amber-400/40 bg-amber-400/5' : 'border-white/10'}`}>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-sm text-white font-medium flex items-center gap-2">
+            <CalendarDays className="w-4 h-4 shrink-0 text-[#9aafc3]" />
+            <span className="truncate">{r.titulo || 'Reunión'}</span>
+          </div>
+          <div className="text-xs text-[#c6d4e1] capitalize ml-6">{cuando(r.inicio)} · {horario(r.inicio, r.fin)}</div>
+          {r.asistentes && <div className="text-xs text-[#9aafc3] ml-6">Con: {r.asistentes}</div>}
+          {r.meet_url && (
+            <a href={r.meet_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-[#67c8f3] hover:underline ml-6">
+              <Video className="w-3.5 h-3.5" /> Entrar a la videollamada
+            </a>
+          )}
+        </div>
+        <span className="flex items-center gap-3">
+          <button type="button" className={btnGhost} onClick={onAbrir}>{boton}</button>
+          <button type="button" onClick={onBorrar} aria-label="Quitar la reunión" className="text-[#9aafc3] hover:text-red-400"><Trash2 className="w-4 h-4" /></button>
+        </span>
+      </div>
+    </article>
+  );
+}
+
+function Nota({ r, onEditar, onBorrar, sinBorde, clientes, clienteId }) {
+  const mover = useMoverReunion();
+  const delCalendario = r.origen === 'calendario';
   return (
     <article className={sinBorde ? 'space-y-2' : 'rounded-lg border border-white/10 p-3 space-y-2'}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <div className="text-sm text-white font-medium">
-            {fechaCorta(`${r.fecha}T12:00:00`)}{r.titulo ? ` · ${r.titulo}` : ''}
+          <div className="text-sm text-white font-medium flex flex-wrap items-center gap-x-2">
+            <span>{fechaCorta(`${r.fecha}T12:00:00`)}{delCalendario && r.inicio ? ` · ${horario(r.inicio, r.fin)}` : ''}{r.titulo ? ` · ${r.titulo}` : ''}</span>
+            {r.cancelada_at && <Pill color="#94a3b8">Cancelada</Pill>}
           </div>
           {r.asistentes && <div className="text-xs text-[#9aafc3]">Con: {r.asistentes}</div>}
         </div>
@@ -102,17 +171,31 @@ function Nota({ r, onEditar, onBorrar, sinBorde }) {
           <button type="button" onClick={onBorrar} aria-label="Borrar la reunión" className="hover:text-red-400"><Trash2 className="w-4 h-4" /></button>
         </span>
       </div>
-      <p className="text-sm text-[#c6d4e1] whitespace-pre-line break-words">{r.notas}</p>
+      {r.notas && <p className="text-sm text-[#c6d4e1] whitespace-pre-line break-words">{r.notas}</p>}
       {r.acuerdos && (
         <div className="rounded-md bg-white/5 px-3 py-2">
           <div className="text-xs font-medium text-[#9aafc3] mb-0.5">Acuerdos y próximos pasos</div>
           <p className="text-sm text-white whitespace-pre-line break-words">{r.acuerdos}</p>
         </div>
       )}
-      <p className="text-[11px] text-[#9aafc3]">
-        Anotada por {r.creada_por || '—'}
-        {r.actualizada_por && r.updated_at !== r.created_at ? ` · editada por ${r.actualizada_por}` : ''}
-      </p>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#9aafc3]">
+        <span>
+          {delCalendario ? 'Viene del Google Calendar' : `Anotada por ${r.creada_por || '—'}`}
+          {r.actualizada_por && r.updated_at !== r.created_at ? ` · editada por ${r.actualizada_por}` : ''}
+        </span>
+        {delCalendario && clientes?.length > 1 && (
+          <select className="rounded-md border border-white/10 bg-[#0c1a2c] px-2 py-0.5 text-[11px] text-[#c6d4e1]" value="" disabled={mover.isPending}
+            aria-label="Mover esta reunión a otro cliente"
+            onChange={(e) => {
+              const c = clientes.find((x) => x.id === e.target.value);
+              if (c && window.confirm(`¿Mover esta reunión (con sus notas) a ${c.nombre}?`)) mover.mutate({ id: r.id, clienteId: c.id });
+            }}>
+            <option value="">Mover a otro cliente…</option>
+            {clientes.filter((c) => c.id !== clienteId && c.activo !== false).map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+          </select>
+        )}
+      </div>
+      <ErrorBox error={mover.error} />
     </article>
   );
 }
@@ -126,6 +209,7 @@ function ReunionForm({ clienteId, reunion, onClose }) {
     notas: reunion?.notas ?? '',
     acuerdos: reunion?.acuerdos ?? '',
   });
+  const delCalendario = reunion?.origen === 'calendario';
   const cambiar = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
   const enviar = (e) => {
     e.preventDefault();
@@ -135,10 +219,16 @@ function ReunionForm({ clienteId, reunion, onClose }) {
   return (
     <Modal titulo={reunion ? 'Editar reunión' : 'Anotar reunión'} onClose={onClose}>
       <form onSubmit={enviar} className="space-y-4">
+        {delCalendario && reunion.inicio && (
+          <p className="text-xs text-[#9aafc3] capitalize">
+            Agendada en Google Calendar: {cuando(reunion.inicio)} · {horario(reunion.inicio, reunion.fin)}. Si la mueven allá, aquí se actualiza sola y tus notas se conservan.
+          </p>
+        )}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
             <label className={labelClass} htmlFor="reu-fecha">Fecha</label>
-            <input id="reu-fecha" type="date" required className={inputClass} value={f.fecha} onChange={cambiar('fecha')} />
+            <input id="reu-fecha" type="date" required className={inputClass} value={f.fecha} onChange={cambiar('fecha')}
+              disabled={delCalendario} title={delCalendario ? 'La fecha viene del Google Calendar: se cambia allá.' : undefined} />
           </div>
           <div className="sm:col-span-2">
             <label className={labelClass} htmlFor="reu-titulo">Tema (opcional)</label>
@@ -151,7 +241,7 @@ function ReunionForm({ clienteId, reunion, onClose }) {
         </div>
         <div>
           <label className={labelClass} htmlFor="reu-notas">Qué se habló</label>
-          <textarea id="reu-notas" required rows={9} maxLength={20000} className={inputClass} value={f.notas} onChange={cambiar('notas')}
+          <textarea id="reu-notas" required={!delCalendario} rows={9} maxLength={20000} className={inputClass} value={f.notas} onChange={cambiar('notas')}
             placeholder="Todo lo que se conversó: pedidos del cliente, dudas, cambios, plazos, lo que le preocupa…" />
         </div>
         <div>
@@ -162,7 +252,7 @@ function ReunionForm({ clienteId, reunion, onClose }) {
         <ErrorBox error={guardar.error} />
         <div className="flex justify-end gap-2">
           <button type="button" className={btnGhost} onClick={onClose}>Cancelar</button>
-          <button type="submit" className={btnPrimary} disabled={guardar.isPending || !f.notas.trim()}>
+          <button type="submit" className={btnPrimary} disabled={guardar.isPending || (!delCalendario && !f.notas.trim())}>
             {guardar.isPending ? 'Guardando…' : 'Guardar'}
           </button>
         </div>

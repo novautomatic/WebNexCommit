@@ -5,6 +5,7 @@ import {
   useEnviarInvitacion, useEnviarPermisoWeb, useGuardarCliente, useVincularClientes,
 } from '../../hooks/tareas';
 import { dominio, normalizarSitio, useRespuestasPorRevisar } from '../../hooks/clienteDashboard';
+import { EventosSinCliente } from './CalendarioReuniones';
 import { ErrorBox, Modal, Pill, btnGhost, btnPrimary, card, inputClass, labelClass } from './ui';
 
 const EMAIL_OK = /^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,24}$/i;
@@ -122,6 +123,7 @@ export default function ClientesVista({ clientes, vinculos, proyectos, tareas, o
       </div>
       {aviso && <p className="text-sm text-emerald-300 mb-4">{aviso}</p>}
       <ErrorBox error={invitar.error || permisoWeb.error} />
+      <div className="mb-4"><EventosSinCliente clientes={clientes} /></div>
 
       {!clientes.length && <p className="text-sm text-[#9aafc3]">Todavía no hay clientes.</p>}
 
