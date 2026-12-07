@@ -308,7 +308,7 @@ export default function TareasAdmin({ vista = 'resumen', irA }) {
           onElegirPersona={(id) => { setFiltros((f) => ({ ...f, responsable: id })); setVista('tablero'); }}
         />
       )}
-      {vista === 'calendario' && <CalendarioVista tareas={filtradas} onAbrir={abrir} />}
+      {vista === 'calendario' && <CalendarioVista tareas={filtradas} onAbrir={abrir} clienteDe={clienteDe} clienteFiltro={filtros.cliente} irA={irA} />}
       {vista === 'areas' && areaActiva && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
