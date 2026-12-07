@@ -105,6 +105,8 @@ export function useAccionesEquipo(clienteId) {
     borrarCarpeta: (id) => correr(() => unwrap(supabase.rpc('cliente_carpeta_borrar', { p_carpeta: id }))),
     mover: (doc, carpeta) => correr(() => unwrap(supabase.rpc('cliente_doc_mover', { p_doc: doc.id, p_carpeta: carpeta }))),
     visible: (doc, valor) => correr(() => unwrap(supabase.rpc('cliente_doc_visible', { p_doc: doc.id, p_visible: valor }))),
+    // Key documents (contract…): 'contrato' | 'cotizacion' | 'otro', or null to take it out of that list.
+    categoria: (doc, categoria) => correr(() => unwrap(supabase.rpc('cliente_doc_categoria', { p_doc: doc.id, p_categoria: categoria }))),
     subir: (file, carpeta, visible = false) => correr(async () => {
       const ruta = await subirAStorage(clienteId, file);
       return unwrap(supabase.rpc('cliente_doc_registrar', {

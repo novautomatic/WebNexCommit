@@ -1,6 +1,7 @@
 // Data layer for the per-client dashboard (panel → Clientes → click a client).
 // Migrations 20261022170100…170400_dashboard_cliente_*.sql: webs, documents and
-// client replies read from Gmail. Everything else comes from tables the team
+// client replies read from Gmail; 20261207130000_cliente_reuniones_y_documentos_clave.sql:
+// meeting notes + key documents (contract…). Everything else comes from tables the team
 // can already read (contacts, client tasks, emails, consents, reviews).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabaseClient';
@@ -19,7 +20,7 @@ export function useClienteDashboard(clienteId) {
     queryFn: async () => {
       // Best effort: pull fresh replies / email statuses before reading them.
       await Promise.allSettled([supabase.rpc('procesar_correos_clientes'), supabase.rpc('procesar_avisos_tareas_cliente')]);
-      const [contactos, tareasCliente, correos, consentimientos, respuestas, documentos, resenas, carpetas] = await Promise.all([
+      const [contactos, tareasCliente, correos, consentimientos, respuestas, documentos, resenas, carpetas, reunionesRes] = await Promise.all([
         unwrap(supabase.from('cliente_contactos').select('*').eq('cliente_id', clienteId).order('nombre')),
         unwrap(supabase.from('tareas_cliente')
           .select('*, encargado:equipo!encargado_id(id, nombre), contacto:cliente_contactos!contacto_id(id, nombre)')
@@ -31,7 +32,16 @@ export function useClienteDashboard(clienteId) {
         unwrap(supabase.from('resena_solicitudes').select('id, nombre, email, estado, enviada_at, recordatorio_at, respondida_at, created_at')
           .eq('cliente_id', clienteId).order('created_at', { ascending: false })),
         unwrap(supabase.from('cliente_carpetas').select('*').eq('cliente_id', clienteId).order('nombre')),
+        // Meetings must not take the whole dashboard down if its migration has not run yet.
+        supabase.from('cliente_reuniones').select('*').eq('cliente_id', clienteId)
+          .order('fecha', { ascending: false }).order('created_at', { ascending: false }),
       ]);
+      const reuniones = reunionesRes.error ? [] : reunionesRes.data;
+      const reunionesError = reunionesRes.error
+        ? (['42P01', 'PGRST205'].includes(reunionesRes.error.code)
+          ? 'Falta correr la migración 20261207130000_cliente_reuniones_y_documentos_clave.sql en Supabase.'
+          : reunionesRes.error.message)
+        : null;
       const idsTareas = tareasCliente.map((t) => t.id);
       const idsContactos = contactos.map((c) => c.id);
       const [historial, avisos] = await Promise.all([
@@ -42,7 +52,7 @@ export function useClienteDashboard(clienteId) {
           ? unwrap(supabase.from('tareas_cliente_avisos').select('*').in('contacto_id', idsContactos).order('created_at', { ascending: false }).limit(100))
           : [],
       ]);
-      return { contactos, tareasCliente, correos, consentimientos, respuestas, documentos, resenas, carpetas, historial, avisos };
+      return { contactos, tareasCliente, correos, consentimientos, respuestas, documentos, resenas, carpetas, historial, avisos, reuniones, reunionesError };
     },
   });
 }
@@ -78,6 +88,27 @@ export function useResolverRespuesta() {
   const invalidar = useInvalidar();
   return useMutation({
     mutationFn: ({ id, decision }) => unwrap(supabase.rpc('cliente_respuesta_resolver', { p_respuesta: id, p_decision: decision })),
+    onSettled: invalidar,
+  });
+}
+
+/** Create (id null) or edit a meeting note. Internal only: the client never sees it. */
+export function useGuardarReunion() {
+  const invalidar = useInvalidar();
+  return useMutation({
+    mutationFn: ({ id, clienteId, fecha, titulo, asistentes, notas, acuerdos }) =>
+      unwrap(supabase.rpc('cliente_reunion_guardar', {
+        p_id: id ?? null, p_cliente: clienteId, p_fecha: fecha || null, p_titulo: titulo || null,
+        p_asistentes: asistentes || null, p_notas: notas, p_acuerdos: acuerdos || null,
+      })),
+    onSettled: invalidar,
+  });
+}
+
+export function useBorrarReunion() {
+  const invalidar = useInvalidar();
+  return useMutation({
+    mutationFn: (id) => unwrap(supabase.rpc('cliente_reunion_borrar', { p_id: id })),
     onSettled: invalidar,
   });
 }
