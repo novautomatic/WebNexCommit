@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, Check, ChevronLeft, ChevronRight, Users } from 'lucide-react';
+import { AlertTriangle, Check, ChevronLeft, ChevronRight, Users, Video } from 'lucide-react';
 import { ESTADO, estaAbierta, hoyISO } from '../../hooks/tareas';
+import { useReunionesEntre } from '../../hooks/clienteDashboard';
+import { horario, tieneTexto } from './reunionesCalendario';
 import { Leyenda } from './graficos';
 import { btnGhost, card } from './ui';
 
@@ -47,7 +49,32 @@ function Chip({ t, hoy, onAbrir, completo = false }) {
   );
 }
 
-export default function CalendarioVista({ tareas, onAbrir }) {
+/** A client meeting (written by hand or imported from the Google Calendar). Click → that client's dashboard. */
+function ChipReunion({ r, cliente, ahora, onAbrir, completo = false }) {
+  const delCalendario = r.origen === 'calendario';
+  const porAnotar = delCalendario && !tieneTexto(r) && new Date(r.fin ?? r.inicio).getTime() < ahora;
+  const hora = r.inicio ? horario(r.inicio, null) : '';
+  const nombre = cliente?.nombre ?? 'Cliente';
+  const titulo = `${hora ? `${hora} · ` : ''}${nombre}${r.titulo ? ` · ${r.titulo}` : ''}${porAnotar ? ' · Por anotar' : ''}`;
+  return (
+    <button
+      type="button"
+      onClick={() => onAbrir(r.cliente_id)}
+      title={`Reunión con cliente: ${titulo}. Clic para abrir al cliente.`}
+      className={`w-full text-left flex items-center gap-1.5 rounded-md bg-[#2dd4bf]/10 hover:bg-[#2dd4bf]/20 pl-1.5 pr-1 ${
+        completo ? 'py-1.5 text-sm' : 'py-0.5 text-[11px]'
+      } ${porAnotar ? 'ring-1 ring-amber-400/60' : ''}`}
+      style={{ borderLeft: '3px solid #2dd4bf' }}
+    >
+      <Video className="w-3 h-3 shrink-0 text-[#2dd4bf]" aria-hidden="true" />
+      {hora && <span className="shrink-0 text-[#2dd4bf]">{hora}</span>}
+      <span className="truncate text-[#e6eef7]">{nombre}{completo && r.titulo ? ` · ${r.titulo}` : ''}</span>
+      {porAnotar && <span className="ml-auto text-[10px] text-amber-300 whitespace-nowrap">Por anotar</span>}
+    </button>
+  );
+}
+
+export default function CalendarioVista({ tareas, onAbrir, clienteDe = {}, clienteFiltro = '', irA }) {
   const hoy = hoyISO();
   const [mes, setMes] = useState(() => {
     const [y, m] = hoy.split('-').map(Number);
@@ -78,6 +105,29 @@ export default function CalendarioVista({ tareas, onAbrir }) {
     });
   }, [mes]);
 
+  // Client meetings (manual notes + Google Calendar) of the visible grid. A cancelled one with nothing written is not shown.
+  const [ahora] = useState(() => Date.now());
+  const reunionesQ = useReunionesEntre(celdas[0].iso, celdas[celdas.length - 1].iso);
+  const reunionesPorDia = useMemo(() => {
+    const mapa = new Map();
+    for (const r of reunionesQ.data ?? []) {
+      if (clienteFiltro && r.cliente_id !== clienteFiltro) continue;
+      if (r.cancelada_at && !tieneTexto(r)) continue;
+      if (!mapa.has(r.fecha)) mapa.set(r.fecha, []);
+      mapa.get(r.fecha).push(r);
+    }
+    return mapa;
+  }, [reunionesQ.data, clienteFiltro]);
+  // Everything that happens on a day: client meetings first (by hour), then task deadlines.
+  const itemsDe = (d) => [
+    ...(reunionesPorDia.get(d) || []).map((r) => ({ k: `r${r.id}`, r })),
+    ...(porDia.get(d) || []).map((t) => ({ k: `t${t.id}`, t })),
+  ];
+  const abrirCliente = (id) => irA?.('clientes', { cliente: id });
+  const pintar = (it, completo = false) => (it.r
+    ? <ChipReunion key={it.k} r={it.r} cliente={clienteDe[it.r.cliente_id]} ahora={ahora} onAbrir={abrirCliente} completo={completo} />
+    : <Chip key={it.k} t={it.t} hoy={hoy} onAbrir={onAbrir} completo={completo} />);
+
   const mesTexto = new Date(mes.y, mes.m, 1).toLocaleDateString('es-CL', { month: 'long', year: 'numeric' });
   const nombreMes = mesTexto.charAt(0).toUpperCase() + mesTexto.slice(1);
   const mover = (delta) => {
@@ -101,9 +151,9 @@ export default function CalendarioVista({ tareas, onAbrir }) {
     [porDia, hoy],
   );
 
-  const diasConTareas = celdas.filter((c) => c.delMes && porDia.has(c.iso));
+  const diasConTareas = celdas.filter((c) => c.delMes && (porDia.has(c.iso) || reunionesPorDia.has(c.iso)));
   const sinFecha = tareas.filter((t) => estaAbierta(t) && !t.fecha_limite).length;
-  const abiertoLista = diaAbierto ? porDia.get(diaAbierto) || [] : [];
+  const abiertoLista = diaAbierto ? itemsDe(diaAbierto) : [];
 
   return (
     <div className="space-y-4">
@@ -127,6 +177,11 @@ export default function CalendarioVista({ tareas, onAbrir }) {
         </span>
       </p>
 
+      <p className="text-xs text-[#9aafc3] flex items-center gap-1.5">
+        <Video className="w-3.5 h-3.5 text-[#2dd4bf]" aria-hidden="true" />
+        Las reuniones con clientes (las del calendario de nexcommit@gmail.com y las que anotas a mano) salen con su hora y el nombre del cliente. Haz clic para abrir al cliente.
+      </p>
+
       {/* Month grid (tablet/desktop). */}
       <div className={`${card} hidden md:block overflow-hidden`}>
         <div className="grid grid-cols-7 border-b border-white/10">
@@ -134,7 +189,7 @@ export default function CalendarioVista({ tareas, onAbrir }) {
         </div>
         <div className="grid grid-cols-7">
           {celdas.map((c) => {
-            const lista = porDia.get(c.iso) || [];
+            const lista = itemsDe(c.iso);
             const esHoy = c.iso === hoy;
             return (
               <div
@@ -153,7 +208,7 @@ export default function CalendarioVista({ tareas, onAbrir }) {
                   </span>
                   {esReunion(c.iso) && <Reunion compacta />}
                 </div>
-                {lista.slice(0, MAX_POR_DIA).map((t) => <Chip key={t.id} t={t} hoy={hoy} onAbrir={onAbrir} />)}
+                {lista.slice(0, MAX_POR_DIA).map((it) => pintar(it))}
                 {lista.length > MAX_POR_DIA && (
                   <button
                     type="button"
@@ -178,13 +233,13 @@ export default function CalendarioVista({ tareas, onAbrir }) {
             </h3>
             <button type="button" className="text-xs text-[#9aafc3] hover:text-white" onClick={() => setDiaAbierto(null)}>Cerrar</button>
           </div>
-          <div className="space-y-1.5">{abiertoLista.map((t) => <Chip key={t.id} t={t} hoy={hoy} onAbrir={onAbrir} completo />)}</div>
+          <div className="space-y-1.5">{abiertoLista.map((it) => pintar(it, true))}</div>
         </div>
       )}
 
       {/* Agenda (phones). */}
       <div className="md:hidden space-y-3">
-        {!diasConTareas.length && <p className="text-sm text-[#9aafc3]">No hay tareas con fecha en este mes.</p>}
+        {!diasConTareas.length && <p className="text-sm text-[#9aafc3]">No hay tareas ni reuniones con fecha en este mes.</p>}
         {diasConTareas.map((c) => (
           <div key={c.iso} className={`${card} p-3`}>
             <div className="flex items-center justify-between gap-2 mb-2">
@@ -194,7 +249,7 @@ export default function CalendarioVista({ tareas, onAbrir }) {
               </div>
               {esReunion(c.iso) && <Reunion />}
             </div>
-            <div className="space-y-1.5">{porDia.get(c.iso).map((t) => <Chip key={t.id} t={t} hoy={hoy} onAbrir={onAbrir} completo />)}</div>
+            <div className="space-y-1.5">{itemsDe(c.iso).map((it) => pintar(it, true))}</div>
           </div>
         ))}
       </div>

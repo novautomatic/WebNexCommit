@@ -111,6 +111,23 @@ export function useCalendarioPendientes() {
   });
 }
 
+/**
+ * Meetings of ALL clients between two dates (YYYY-MM-DD, both included), for the panel's
+ * calendar view. Only the columns the calendar needs; fail-soft if the table is missing.
+ */
+export function useReunionesEntre(desde, hasta) {
+  return useQuery({
+    queryKey: ['cliente-dashboard', 'reuniones-entre', desde, hasta],
+    refetchInterval: 120000,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('cliente_reuniones')
+        .select('id, cliente_id, fecha, titulo, inicio, fin, origen, cancelada_at, notas, acuerdos')
+        .gte('fecha', desde).lte('fecha', hasta).order('inicio', { nullsFirst: false });
+      return error ? [] : data;
+    },
+  });
+}
+
 /** Last read of the calendar (to show «revisado hace X min» or the Google error). Fail-soft. */
 export function useEstadoCalendario() {
   return useQuery({
