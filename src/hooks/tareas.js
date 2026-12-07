@@ -144,7 +144,7 @@ export function useGuardarTarea() {
   const invalidar = useInvalidar();
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ id, cliente_id, grupal, ...campos }) => {
+    mutationFn: async ({ id, cliente_id, grupal, mover_a_proyecto, ...campos }) => {
       // The associated client is local-only (never goes to GitHub): its own RPC.
       const asignarCliente = (tareaId) =>
         unwrap(supabase.rpc('tarea_asignar_cliente', { p_tarea: tareaId, p_cliente: cliente_id || null }));
@@ -156,6 +156,8 @@ export function useGuardarTarea() {
         if (Object.keys(campos).length) await unwrap(supabase.rpc('tarea_actualizar', { p_tarea: id, p_cambios: campos }));
         if (grupal === true) await unwrap(supabase.rpc('tarea_marcar_grupal', { p_tarea: id, p_grupal: true }));
         if (cliente_id !== undefined) await asignarCliente(id);
+        // Tarea de GitHub a otro proyecto = transferir el issue (va al final: GitHub le cambia el número).
+        if (mover_a_proyecto) await unwrap(supabase.rpc('tarea_mover_proyecto', { p_tarea: id, p_proyecto: mover_a_proyecto }));
         return null;
       }
       // «Todos»: UNA tarea grupal (sin responsable) que avisa a todo el equipo.
@@ -183,9 +185,10 @@ export function useGuardarTarea() {
       return nuevaId;
     },
     // Optimistic update so drag & drop feels instant.
-    onMutate: async ({ id, ...campos }) => {
+    onMutate: async ({ id, mover_a_proyecto, ...campos }) => {
       if (!id) return undefined;
       if (campos.cliente_id === '') campos.cliente_id = null;
+      if (mover_a_proyecto) campos.proyecto_id = mover_a_proyecto;
       // Only the client changed: nothing goes to GitHub, so don't show it as syncing.
       const soloCliente = Object.keys(campos).every((k) => k === 'cliente_id' || k === 'grupal');
       await qc.cancelQueries({ queryKey: ['tareas', 'lista'] });

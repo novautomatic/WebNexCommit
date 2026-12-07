@@ -81,9 +81,11 @@ export default function TareaModal({ tarea, defaults, equipo, proyectos, onClose
   const paraTodos = form.responsable_id === TODOS;
   // Only projects backed by a GitHub repo can hold tasks.
   const abiertos = proyectos.filter((p) => (p.github_repo || p.tipo === 'area') && (!p.archivado || p.id === form.proyecto_id));
-  // An area task can move to another area; a GitHub task stays in its repo.
-  const opcionesAreas = abiertos.filter((p) => p.tipo === 'area');
-  const opcionesRepos = esNueva ? abiertos.filter((p) => p.tipo !== 'area') : [];
+  // Una tarea de área solo se mueve a otra área; una de GitHub, a otro proyecto con repo
+  // (se transfiere el issue en GitHub). Las nuevas pueden ir a cualquiera.
+  const opcionesAreas = esNueva || esArea ? abiertos.filter((p) => p.tipo === 'area') : [];
+  const opcionesRepos = esNueva || !esArea ? abiertos.filter((p) => p.tipo !== 'area') : [];
+  const moviendoGithub = !esNueva && !esArea && form.proyecto_id !== tarea.proyecto_id;
 
   const onSubmit = (e) => {
     e.preventDefault();
@@ -107,10 +109,11 @@ export default function TareaModal({ tarea, defaults, equipo, proyectos, onClose
     const cambios = {};
     const igual = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
     for (const [k, v] of Object.entries(campos)) {
-      if (k === 'proyecto_id' && !esArea) continue;
+      if (k === 'proyecto_id' && !esArea) continue; // GitHub: se transfiere aparte (abajo)
       const actual = k === 'etiquetas' ? tarea.etiquetas || [] : k === 'grupal' ? Boolean(tarea.grupal) : tarea[k];
       if (!igual(v, actual)) cambios[k] = v;
     }
+    if (moviendoGithub) cambios.mover_a_proyecto = form.proyecto_id;
     if (!Object.keys(cambios).length) {
       onClose();
       return;
@@ -155,8 +158,7 @@ export default function TareaModal({ tarea, defaults, equipo, proyectos, onClose
           <div>
             <label className={labelClass} htmlFor="t-proyecto">Proyecto o área</label>
             <select id="t-proyecto" className={inputClass} value={form.proyecto_id} onChange={set('proyecto_id')} required
-              disabled={!esNueva && !esArea}
-              title={esNueva || esArea ? undefined : 'Para cambiar de proyecto, transfiere el issue en GitHub'}>
+              title={esNueva || esArea ? undefined : 'Al guardar, el issue se transfiere en GitHub al repo del proyecto elegido'}>
               <option value="" disabled>Elige un proyecto o área…</option>
               {opcionesAreas.length > 0 && (
                 <optgroup label="Áreas (solo aquí)">
@@ -170,8 +172,16 @@ export default function TareaModal({ tarea, defaults, equipo, proyectos, onClose
                   ))}
                 </optgroup>
               )}
-              {!esNueva && !esArea && proyectoActual && <option value={proyectoActual.id}>{proyectoActual.nombre}</option>}
+              {!esNueva && !esArea && proyectoActual && !opcionesRepos.some((p) => p.id === proyectoActual.id) && (
+                <option value={proyectoActual.id}>{proyectoActual.nombre}</option>
+              )}
             </select>
+            {moviendoGithub && (
+              <p className="text-[11px] text-[#f59e0b] mt-1">
+                Al guardar, el issue se transfiere en GitHub al repo de este proyecto y cambia de número. Si también editaste otros campos,
+                se guardan primero; si GitHub aún está recibiendo cambios, espera unos segundos y vuelve a guardar.
+              </p>
+            )}
           </div>
           <div>
             <label className={labelClass} htmlFor="t-resp">Responsable</label>
