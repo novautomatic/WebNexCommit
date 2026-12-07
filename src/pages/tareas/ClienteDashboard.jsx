@@ -12,6 +12,8 @@ import {
   useClienteDashboard, useLeerCorreoAhora, useResolverRespuesta, useUltimaLectura,
 } from '../../hooks/clienteDashboard';
 import { useAccionesEquipo } from '../../hooks/archivosCliente';
+import { useDeudasClientes } from '../../hooks/cobros';
+import { pesos } from '../cobros/comun';
 import ExploradorArchivos from '../../components/ExploradorArchivos';
 import { ClienteForm, SitiosFila } from './ClientesVista';
 import { ErrorBox, Pill, btnGhost, btnPrimary, card } from './ui';
@@ -51,6 +53,8 @@ const diasDesde = (iso) => Math.floor((Date.now() - new Date(iso).getTime()) / 8
 
 export default function ClienteDashboard({ cliente, proyectos, vinculos, tareas, irA, onVolver }) {
   const q = useClienteDashboard(cliente.id);
+  // Solo los dueños reciben filas (RLS de cobros): para el resto no aparece nada.
+  const deuda = (useDeudasClientes().data || []).find((x) => x.cliente_id === cliente.id);
   const [editando, setEditando] = useState(false);
   const d = q.data;
 
@@ -76,6 +80,12 @@ export default function ClienteDashboard({ cliente, proyectos, vinculos, tareas,
             <span className="w-3 h-3 rounded-full" style={{ backgroundColor: cliente.color }} />
             <h1 className="text-2xl font-semibold text-white truncate">{cliente.nombre}</h1>
             {!cliente.activo && <Pill color="#64748b">Inactivo</Pill>}
+            {deuda && (
+              <button type="button" onClick={() => irA('cobros', { vista: 'clientes', cliente: cliente.id })}
+                title={deuda.vencida ? `Vencido ${pesos(deuda.vencida)} · ${deuda.dias_mora} días de mora` : 'Cobros por pagar, aún sin vencer'}>
+                <Pill color={deuda.vencida ? '#f87171' : '#f59e0b'}>Con deuda · {pesos(deuda.deuda)}</Pill>
+              </button>
+            )}
           </div>
           {cliente.empresa && <p className="text-sm text-[#9aafc3]">{cliente.empresa}</p>}
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[#9aafc3]">

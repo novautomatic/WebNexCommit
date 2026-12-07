@@ -2,10 +2,10 @@
 // descargarla en PDF. Lo mismo se puede hacer desde la app de Claude con el conector
 // MCP de NexCommit (herramientas guia_cotizaciones, guardar_cotizacion, generar_pdf_cotizacion…).
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import {
-  BookOpen, Download, FileText, Loader2, MessageSquarePlus, RefreshCw, Search, Send, Trash2, X,
+  BookOpen, Download, FileText, Loader2, MessageSquarePlus, RefreshCw, Search, Send, Trash2, Wallet, X,
 } from 'lucide-react';
 import {
   ESTADOS, abrirUltimoPdf, burbujas, clp, useBorrarCotizacion, useCotizacion, useCotizaciones,
@@ -122,6 +122,7 @@ function Chat({ cotizacionId, onCreada }) {
   const { data: equipo = [] } = useEquipo();
   const { data: yo } = useMiEquipoId();
   const esDueno = equipo.some((m) => m.id === yo && m.rol === 'dueno');
+  const navigate = useNavigate();
 
   // Mientras no se escriba nada, se muestra la conversación guardada (vacía si nació por el
   // conector MCP); una nueva parte del borrador local.
@@ -184,6 +185,13 @@ function Chat({ cotizacionId, onCreada }) {
               className="inline-flex items-center gap-1.5 rounded-lg bg-[#248bde] px-3 py-1.5 text-xs font-medium text-white hover:bg-[#1f7bc5] disabled:opacity-60">
               {generar.isPending ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />} Generar PDF
             </button>
+            {esDueno && cot.estado === 'aceptada' && (
+              <button type="button" onClick={() => navigate(`/admin?tab=cobros&cotizacion=${cot.id}`)}
+                title="Arma las cuotas y la mensualidad de esta cotización en Cobros"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#22c55e]/40 px-3 py-1.5 text-xs text-[#bbf7d0] hover:bg-[#22c55e]/10">
+                <Wallet className="w-3.5 h-3.5" /> Plan de cobro
+              </button>
+            )}
             {cot.pdf_path && (
               <button type="button" onClick={() => abrirUltimoPdf(cot).catch((e) => setAviso(e.message))}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-3 py-1.5 text-xs text-white hover:bg-white/5">
