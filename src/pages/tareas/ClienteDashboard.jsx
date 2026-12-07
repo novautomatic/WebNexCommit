@@ -4,7 +4,7 @@
 // Gmail, deliveries, consents, reviews); and documents.
 import React, { useMemo, useState } from 'react';
 import {
-  ArrowLeft, Check, FileText, Handshake, Inbox, Mail, MailCheck, Pencil, Phone, RefreshCw,
+  ArrowLeft, Check, FileText, Handshake, Inbox, Mail, MailCheck, MessagesSquare, Pencil, Phone, RefreshCw,
 } from 'lucide-react';
 import { ESTADO, estaAbierta, estaVencida, formatearFecha } from '../../hooks/tareas';
 import { ESTADO_CLIENTE, ESTADO_ENCARGADO, estaCerrada } from '../../hooks/tareasCliente';
@@ -45,11 +45,14 @@ const FILTROS = [
   { id: 'enviado', label: 'Le escribimos' },
   { id: 'respuesta', label: 'Respondió' },
   { id: 'tarea', label: 'Tareas' },
+  { id: 'reunion', label: 'Reuniones' },
   { id: 'otro', label: 'Consentimientos y documentos' },
 ];
 
 const fechaHora = (iso) =>
   iso ? new Date(iso).toLocaleString('es-CL', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+// Meetings only have a day (no time): shown without hour, and without the UTC shift of «AAAA-MM-DD».
+const soloDia = (iso) => new Date(`${iso.slice(0, 10)}T12:00:00`).toLocaleDateString('es-CL', { day: '2-digit', month: 'short', year: 'numeric' });
 const diasDesde = (iso) => Math.floor((Date.now() - new Date(iso).getTime()) / 86400000);
 
 export default function ClienteDashboard({ cliente, proyectos, vinculos, tareas, irA, onVolver }) {
@@ -333,6 +336,11 @@ function LineaDeTiempo({ cliente, d }) {
       e.push({ id: `h${h.id}`, grupo: 'tarea', fecha: h.created_at, icono: Handshake, color: '#9085e9',
         titulo: `#${t?.numero ?? ''} ${h.accion}`, detalle: `${h.actor}${h.detalle ? ` · ${h.detalle}` : ''}` });
     }
+    for (const r of d.reuniones) {
+      e.push({ id: `m${r.id}`, grupo: 'reunion', fecha: `${r.fecha}T12:00:00`, sinHora: true, icono: MessagesSquare, color: '#e0a64b',
+        titulo: `Reunión${r.titulo ? `: ${r.titulo}` : ''}`, detalle: r.asistentes ? `Con ${r.asistentes}` : '',
+        texto: r.acuerdos ? `${r.notas}\n\nAcuerdos: ${r.acuerdos}` : r.notas });
+    }
     for (const c of d.consentimientos) {
       e.push({ id: `k${c.id}`, grupo: 'otro', fecha: c.created_at, icono: Check, color: '#e0a64b',
         titulo: CONSENTIMIENTO[c.accion] ?? c.accion, detalle: `${c.origen === 'web' ? 'En la web' : c.origen === 'correo' ? 'Por correo' : 'Desde el panel'}${c.detalle ? ` · ${c.detalle}` : ''}` });
@@ -388,7 +396,7 @@ function LineaDeTiempo({ cliente, d }) {
                   <span className="text-sm text-white">{x.titulo}</span>
                   {x.pill && <Pill color={x.pill.color}>{x.pill.label}</Pill>}
                 </div>
-                <div className="text-xs text-[#9aafc3] break-words">{fechaHora(x.fecha)}{x.detalle ? ` · ${x.detalle}` : ''}</div>
+                <div className="text-xs text-[#9aafc3] break-words">{x.sinHora ? soloDia(x.fecha) : fechaHora(x.fecha)}{x.detalle ? ` · ${x.detalle}` : ''}</div>
                 {x.texto && <p className="mt-1 text-sm text-[#c6d4e1] whitespace-pre-line line-clamp-4">{x.texto}</p>}
               </div>
             </li>
