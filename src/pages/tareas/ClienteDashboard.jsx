@@ -336,10 +336,11 @@ function LineaDeTiempo({ cliente, d }) {
       e.push({ id: `h${h.id}`, grupo: 'tarea', fecha: h.created_at, icono: Handshake, color: '#9085e9',
         titulo: `#${t?.numero ?? ''} ${h.accion}`, detalle: `${h.actor}${h.detalle ? ` · ${h.detalle}` : ''}` });
     }
-    for (const r of d.reuniones) {
+    // Calendar meetings with nothing written yet (upcoming or still to note) are not history.
+    for (const r of d.reuniones.filter((x) => x.notas?.trim() || x.acuerdos?.trim())) {
       e.push({ id: `m${r.id}`, grupo: 'reunion', fecha: `${r.fecha}T12:00:00`, sinHora: true, icono: MessagesSquare, color: '#e0a64b',
         titulo: `Reunión${r.titulo ? `: ${r.titulo}` : ''}`, detalle: r.asistentes ? `Con ${r.asistentes}` : '',
-        texto: r.acuerdos ? `${r.notas}\n\nAcuerdos: ${r.acuerdos}` : r.notas });
+        texto: [r.notas, r.acuerdos && `Acuerdos: ${r.acuerdos}`].filter(Boolean).join('\n\n') });
     }
     for (const c of d.consentimientos) {
       e.push({ id: `k${c.id}`, grupo: 'otro', fecha: c.created_at, icono: Check, color: '#e0a64b',
