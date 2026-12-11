@@ -154,7 +154,7 @@ export function VistaMes({ d, periodo, setPeriodo, abrir }) {
           <ul className="mt-2 space-y-1 text-sm text-[#9aafc3]">
             {porLlegar.map((cm) => (
               <li key={cm.id}>
-                {fechaCorta(fechaDelMes(periodo, cm.dia_cobro))} · <span className="text-white">{nombreCliente(clientes, cm.cliente_id)}</span> · {cm.concepto} · {pesos(cm.monto_fijo)} neto{cm.tiene_extra ? ' + extra' : ''}
+                {fechaCorta(fechaDelMes(periodo, cm.dia_cobro))} · <span className="text-white">{nombreCliente(clientes, cm.cliente_id)}</span> · {cm.concepto} · {pesos(cm.monto_fijo)} {cm.modalidad === 'indirecto' ? 'sin IVA' : 'neto'}{cm.tiene_extra ? ' + extra' : ''}
               </li>
             ))}
           </ul>

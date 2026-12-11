@@ -3,11 +3,12 @@
 import React, { useMemo, useState } from 'react';
 import { Plus, Trash2, Wand2 } from 'lucide-react';
 import {
-  useBorrarCobro, useBorrarCobroMensual, useCrearPlan, useGuardarCobro, useGuardarCobroMensual, usePrepararCorreo, useRegistrarPago,
+  useBorrarCobro, useBorrarCobroMensual, useCrearPlan, useCuentasCobro, useGuardarCobro, useGuardarCobroMensual, usePrepararCorreo,
+  useRegistrarPago,
 } from '../../hooks/cobros';
 import { ErrorBox, Modal, btnGhost, btnPrimary, inputClass, labelClass } from '../tareas/ui';
 import {
-  MEDIOS, ULTIMO_DIA, abierto, conIva, cuotasDeCotizacion, fechaCorta, nombreCliente, periodoDe, pesos, repartir, saldo, soloNumero,
+  MEDIOS, MODALIDADES, ULTIMO_DIA, abierto, conIva, cuotasDeCotizacion, fechaCorta, nombreCliente, periodoDe, pesos, repartir, saldo, soloNumero,
   sumarDias, textoDia,
 } from './comun';
 
@@ -15,13 +16,51 @@ const opcionesCliente = (clientes, actual) => clientes
   .filter((x) => x.activo || x.id === actual)
   .map((x) => <option key={x.id} value={x.id}>{x.empresa?.trim() || x.nombre}</option>);
 
-function Totales({ neto }) {
+function Totales({ neto, modalidad = 'directo' }) {
+  if (modalidad !== 'directo') {
+    return <p className="text-xs text-[#9aafc3]">Sin IVA: total <span className="text-white font-medium">{pesos(neto)}</span></p>;
+  }
   return (
     <p className="text-xs text-[#9aafc3]">
       Neto {pesos(neto)} + IVA {pesos(Math.round(neto * 0.19))} = <span className="text-white font-medium">{pesos(conIva(neto))}</span>
     </p>
   );
 }
+
+// Pago directo (empresa, con IVA) o indirecto (sin IVA, a la cuenta de un socio).
+function CampoModalidad({ modalidad, cuentaId, onChange }) {
+  const cuentas = useCuentasCobro();
+  const activas = (cuentas.data || []).filter((c) => c.activo || c.id === cuentaId);
+  return (
+    <div className="rounded-lg border border-white/10 bg-white/5 p-3 space-y-2">
+      <div className="flex flex-wrap gap-4">
+        {Object.entries(MODALIDADES).map(([k, m]) => (
+          <label key={k} className="flex items-start gap-2 text-sm text-white">
+            <input type="radio" className="mt-1" checked={modalidad === k}
+              onChange={() => onChange({ modalidad: k, cuenta_id: k === 'directo' ? null : (cuentaId || activas[0]?.id || '') })} />
+            <span>{m.label}<span className="block text-xs text-[#9aafc3]">{m.detalle}</span></span>
+          </label>
+        ))}
+      </div>
+      {modalidad === 'indirecto' && (activas.length ? (
+        <div>
+          <label className={labelClass}>Cuenta del socio que recibe la transferencia</label>
+          <select className={inputClass} value={cuentaId || ''} onChange={(e) => onChange({ modalidad, cuenta_id: e.target.value })} required>
+            <option value="">Elegir…</option>
+            {activas.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
+          </select>
+        </div>
+      ) : (
+        <p className="text-xs text-red-300">Primero agrega la cuenta del socio en Cobros → Configuración → «Cuentas de los socios».</p>
+      ))}
+    </div>
+  );
+}
+
+const modalidadInicial = (x) => ({ modalidad: x?.modalidad || 'directo', cuenta_id: x?.cuenta_id || null });
+const modalidadParaGuardar = (x) => (x.modalidad === 'indirecto'
+  ? { modalidad: 'indirecto', cuenta_id: x.cuenta_id || null }
+  : { modalidad: 'directo', cuenta_id: null });
 
 // ─── Cobro suelto o editar uno ────────────────────────────────────────────────
 export function EditorCobro({ inicial, clientes, hoy, config, onClose }) {
@@ -32,7 +71,7 @@ export function EditorCobro({ inicial, clientes, hoy, config, onClose }) {
   const hito = inicial?.estado === 'esperando_hito';
   const [c, setC] = useState(() => ({
     cliente_id: '', concepto: '', monto_fijo: '', monto_extra: '', fecha_cobro: hoy, plazo: config?.plazo_dias ?? 5,
-    factura_numero: '', notas: '', ...inicial,
+    factura_numero: '', notas: '', ...inicial, ...modalidadInicial(inicial),
     ...(inicial?.id ? {
       monto_fijo: String(inicial.monto_fijo || ''), monto_extra: String(inicial.monto_extra || ''),
       fecha_cobro: inicial.fecha_cobro || hoy,
@@ -51,6 +90,7 @@ export function EditorCobro({ inicial, clientes, hoy, config, onClose }) {
       concepto: c.concepto.trim(),
       monto_fijo: soloNumero(c.monto_fijo),
       monto_extra: soloNumero(c.monto_extra),
+      ...modalidadParaGuardar(c),
       ...(hito ? {} : { fecha_cobro: c.fecha_cobro, vence_el: sumarDias(c.fecha_cobro, plazo), periodo: periodoDe(c.fecha_cobro) }),
       factura_numero: c.factura_numero?.trim() || null,
       notas: c.notas?.trim() || null,
@@ -110,7 +150,8 @@ export function EditorCobro({ inicial, clientes, hoy, config, onClose }) {
           <label className={labelClass}>Notas internas</label>
           <textarea className={`${inputClass} min-h-[60px]`} value={c.notas || ''} onChange={(e) => set({ notas: e.target.value })} />
         </div>
-        <Totales neto={neto} />
+        <CampoModalidad modalidad={c.modalidad} cuentaId={c.cuenta_id} onChange={set} />
+        <Totales neto={neto} modalidad={c.modalidad} />
         {nuevo && <p className="text-xs text-[#9aafc3]">Si la fecha ya llegó, queda un correo al cliente en «Por enviar» para que lo apruebes.</p>}
         <ErrorBox error={guardar.error || borrar.error} />
         <div className="flex flex-wrap justify-between gap-2">
@@ -132,7 +173,7 @@ export function EditorMensual({ inicial, clientes, hoy, config, onClose }) {
   const nuevo = !inicial?.id;
   const [m, setM] = useState(() => ({
     cliente_id: '', concepto: 'Mensualidad', monto_fijo: '', tiene_extra: false, extra_detalle: '', dia_cobro: ULTIMO_DIA,
-    plazo_dias: config?.plazo_dias ?? 5, inicio: hoy, activo: true, notas: '', ...inicial,
+    plazo_dias: config?.plazo_dias ?? 5, inicio: hoy, activo: true, notas: '', ...inicial, ...modalidadInicial(inicial),
     ...(inicial?.id ? { monto_fijo: String(inicial.monto_fijo || '') } : {}),
   }));
   const set = (x) => setM((p) => ({ ...p, ...x }));
@@ -151,6 +192,7 @@ export function EditorMensual({ inicial, clientes, hoy, config, onClose }) {
       inicio: m.inicio,
       activo: m.activo,
       notas: m.notas?.trim() || null,
+      ...modalidadParaGuardar(m),
     });
     onClose();
   };
@@ -214,7 +256,8 @@ export function EditorMensual({ inicial, clientes, hoy, config, onClose }) {
           <input type="checkbox" checked={m.activo} onChange={(e) => set({ activo: e.target.checked })} />
           Activa (crea el cobro cada mes)
         </label>
-        <Totales neto={soloNumero(m.monto_fijo)} />
+        <CampoModalidad modalidad={m.modalidad} cuentaId={m.cuenta_id} onChange={set} />
+        <Totales neto={soloNumero(m.monto_fijo)} modalidad={m.modalidad} />
         <p className="text-xs text-[#9aafc3]">
           Se cobra {textoDia(Number(m.dia_cobro))} y vence {Number(m.plazo_dias) || 0} días después. Ese día queda el correo al cliente
           en «Por enviar»{m.tiene_extra ? ', apenas anotes el extra' : ''}.
@@ -276,7 +319,7 @@ export function PagoModal({ clienteId = '', cobroId = null, clientes, cobros, ho
             <input type="date" className={inputClass} value={p.fecha} onChange={(e) => set({ fecha: e.target.value })} required />
           </div>
           <div>
-            <label className={labelClass}>Monto recibido (con IVA)</label>
+            <label className={labelClass}>Monto recibido (lo que llegó a la cuenta)</label>
             <input className={inputClass} inputMode="numeric" value={p.monto} onChange={(e) => set({ monto: e.target.value })} placeholder="166.600" required />
           </div>
           <div>
@@ -337,6 +380,8 @@ export function EditorPlan({ cotizacion = null, clientes, hoy, config, onClose }
     cliente_id: cotizacion?.cliente_id || '',
     titulo: cotizacion ? `${cotizacion.numero} · ${cotizacion.titulo}` : '',
     notas: '',
+    modalidad: 'directo',
+    cuenta_id: null,
   }));
   const [cuotas, setCuotas] = useState(() => (cotizacion ? cuotasDeCotizacion(cotizacion, hoy) : [{ concepto: '', monto: '', tipo: 'fecha', fecha: hoy }]));
   const mensual = Number(cotizacion?.total_mensual) || 0;
@@ -347,15 +392,19 @@ export function EditorPlan({ cotizacion = null, clientes, hoy, config, onClose }
 
   const enviar = async (ev) => {
     ev.preventDefault();
-    const filas = cuotas.filter((c) => c.concepto.trim() && soloNumero(c.monto) > 0).map((c) => (c.tipo === 'hito'
-      ? { concepto: c.concepto.trim(), monto_fijo: soloNumero(c.monto), estado: 'esperando_hito' }
-      : { concepto: c.concepto.trim(), monto_fijo: soloNumero(c.monto), estado: 'por_cobrar', fecha_cobro: c.fecha, vence_el: sumarDias(c.fecha, plazo), periodo: periodoDe(c.fecha) }));
+    const modalidad = modalidadParaGuardar(plan);
+    const filas = cuotas.filter((c) => c.concepto.trim() && soloNumero(c.monto) > 0).map((c) => ({
+      ...modalidad,
+      ...(c.tipo === 'hito'
+        ? { concepto: c.concepto.trim(), monto_fijo: soloNumero(c.monto), estado: 'esperando_hito' }
+        : { concepto: c.concepto.trim(), monto_fijo: soloNumero(c.monto), estado: 'por_cobrar', fecha_cobro: c.fecha, vence_el: sumarDias(c.fecha, plazo), periodo: periodoDe(c.fecha) }),
+    }));
     await crear.mutateAsync({
       plan: { cliente_id: plan.cliente_id, titulo: plan.titulo.trim(), notas: plan.notas.trim() || null, cotizacion_id: cotizacion?.id || null },
       cuotas: filas,
       mensualidad: conMensual && soloNumero(mens.monto) > 0 ? {
         concepto: `Mensualidad · ${cotizacion?.titulo || plan.titulo}`.slice(0, 160), monto_fijo: soloNumero(mens.monto),
-        dia_cobro: Number(mens.dia), plazo_dias: plazo, inicio: mens.inicio,
+        dia_cobro: Number(mens.dia), plazo_dias: plazo, inicio: mens.inicio, ...modalidad,
       } : null,
     });
     onClose();
@@ -400,8 +449,9 @@ export function EditorPlan({ cotizacion = null, clientes, hoy, config, onClose }
           <button type="button" className={btnGhost} onClick={() => setCuotas((cs) => [...cs, { concepto: '', monto: '', tipo: 'hito', fecha: hoy }])}>
             <Plus className="w-4 h-4" /> Agregar cuota
           </button>
+          <CampoModalidad modalidad={plan.modalidad} cuentaId={plan.cuenta_id} onChange={(x) => setPlan((p) => ({ ...p, ...x }))} />
           <p className="text-xs text-[#9aafc3]">
-            Total neto {pesos(total)} · con IVA {pesos(conIva(total))}
+            Total neto {pesos(total)} · {plan.modalidad === 'directo' ? `con IVA ${pesos(conIva(total))}` : 'sin IVA'}
             {cotizacion?.total_unico ? ` · la cotización dice ${pesos(cotizacion.total_unico)} neto` : ''}. Plazo de pago: {plazo} días desde cada fecha.
           </p>
         </div>

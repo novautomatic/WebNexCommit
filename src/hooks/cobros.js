@@ -33,6 +33,11 @@ export function useCobrosConfig() {
   return useQuery({ queryKey: ['cobros', 'config'], queryFn: () => tabla(supabase.from('cobros_config').select('*').maybeSingle()) });
 }
 
+// Cuentas de los socios para los cobros indirectos (sin IVA).
+export function useCuentasCobro() {
+  return useQuery({ queryKey: ['cobros', 'cuentas'], queryFn: () => tabla(supabase.from('cobros_cuentas').select('*').order('nombre')) });
+}
+
 export function useCobrosMensuales() {
   return useQuery({ queryKey: ['cobros', 'mensuales'], queryFn: () => tabla(supabase.from('cobros_clientes').select('*').order('dia_cobro')) });
 }
@@ -104,7 +109,9 @@ export const useBorrarCobro = () => useMutar((id) => tabla(supabase.from('cobros
 export const useGuardarConfigCobros = () => useMutar((campos) => tabla(
   supabase.from('cobros_config').update({ ...campos, updated_at: new Date().toISOString() }).eq('id', true).select().single(),
 ));
-export const useCorreoCobrosCliente = () => useMutar(({ id, correo }) => tabla(
+export const useGuardarCuentaCobro = () => useMutar(upsert('cobros_cuentas'));
+export const useBorrarCuentaCobro = () => useMutar((id) => tabla(supabase.from('cobros_cuentas').delete().eq('id', id)));
+export const useCorreoCobrosCliente =() => useMutar(({ id, correo }) => tabla(
   supabase.from('clientes').update({ correo_cobros: correo?.trim() || null }).eq('id', id),
 ));
 
