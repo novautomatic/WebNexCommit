@@ -1,7 +1,7 @@
 // Formularios del panel → Cobros: cobro suelto/editar, mensualidad, registrar
 // pago (con abonos repartidos) y plan de cuotas (desde una cotización o a mano).
 import React, { useMemo, useState } from 'react';
-import { Plus, Trash2, Wand2 } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import {
   useBorrarCobro, useBorrarCobroMensual, useCrearPlan, useGuardarCobro, useGuardarCobroMensual, usePrepararCorreo, useRegistrarPago,
 } from '../../hooks/cobros';
@@ -239,23 +239,31 @@ export function PagoModal({ clienteId = '', cobroId = null, clientes, cobros, ho
   const [p, setP] = useState(() => ({
     cliente_id: clienteId || inicial?.cliente_id || '', fecha: hoy, monto: inicial ? String(saldo(inicial)) : '', medio: 'transferencia', referencia: '', notas: '',
   }));
-  const [asign, setAsign] = useState(() => (inicial ? { [inicial.id]: String(saldo(inicial)) } : {}));
+  // El pago se reparte solo (el cobro más antiguo primero; si se abrió desde un cobro, ese primero).
+  // El reparto a mano es opcional: «Cambiar el reparto».
+  const [manual, setManual] = useState(false);
+  const [asign, setAsign] = useState({});
   const set = (x) => setP((v) => ({ ...v, ...x }));
 
   const abiertos = useMemo(() => cobros
     .filter((c) => c.cliente_id === p.cliente_id && abierto(c))
     .sort((a, b) => (a.fecha_cobro || '9999').localeCompare(b.fecha_cobro || '9999')), [cobros, p.cliente_id]);
   const monto = soloNumero(p.monto);
-  const repartido = Object.values(asign).reduce((s, v) => s + soloNumero(v), 0);
+  const automatico = useMemo(() => {
+    const orden = cobroId ? [...abiertos].sort((a, b) => (b.id === cobroId) - (a.id === cobroId)) : abiertos;
+    return repartir(monto, orden);
+  }, [monto, abiertos, cobroId]);
+  const aplicado = manual ? Object.fromEntries(Object.entries(asign).map(([k, v]) => [k, soloNumero(v)])) : automatico;
+  const repartido = Object.values(aplicado).reduce((s, v) => s + v, 0);
   const sobra = monto - repartido;
-  const excede = abiertos.some((c) => soloNumero(asign[c.id]) > saldo(c));
+  const excede = abiertos.some((c) => (aplicado[c.id] || 0) > saldo(c));
 
-  const auto = () => setAsign(Object.fromEntries(Object.entries(repartir(monto, abiertos)).map(([k, v]) => [k, String(v)])));
+  const cambiarReparto = () => { setAsign(Object.fromEntries(Object.entries(automatico).map(([k, v]) => [k, String(v)]))); setManual(true); };
   const enviar = async (ev) => {
     ev.preventDefault();
     await registrar.mutateAsync({
       ...p, monto,
-      aplicar: Object.entries(asign).map(([cobro_id, v]) => ({ cobro_id, monto: soloNumero(v) })).filter((a) => a.monto > 0),
+      aplicar: Object.entries(aplicado).map(([cobro_id, v]) => ({ cobro_id, monto: v })).filter((a) => a.monto > 0),
     });
     onClose();
   };
@@ -266,7 +274,7 @@ export function PagoModal({ clienteId = '', cobroId = null, clientes, cobros, ho
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <label className={labelClass}>Cliente</label>
-            <select className={inputClass} value={p.cliente_id} onChange={(e) => { set({ cliente_id: e.target.value }); setAsign({}); }} required>
+            <select className={inputClass} value={p.cliente_id} onChange={(e) => { set({ cliente_id: e.target.value }); setAsign({}); setManual(false); }} required>
               <option value="">Elegir…</option>
               {opcionesCliente(clientes, p.cliente_id)}
             </select>
@@ -291,13 +299,30 @@ export function PagoModal({ clienteId = '', cobroId = null, clientes, cobros, ho
           </div>
         </div>
 
-        {p.cliente_id && (
+        {p.cliente_id && !abiertos.length && (
+          <p className="text-xs text-[#9aafc3]">Este cliente no tiene cobros pendientes: el pago queda como saldo a favor.</p>
+        )}
+        {p.cliente_id && abiertos.length > 0 && !manual && (
+          <div className="rounded-lg border border-white/10 bg-white/5 p-3 space-y-1 text-sm">
+            {monto > 0 ? (
+              <>
+                <p className="text-[#c8d6e5]">
+                  Se aplica solo a: {abiertos.filter((c) => automatico[c.id]).map((c) => `${c.concepto} (${pesos(automatico[c.id])})`).join(', ') || '—'}.
+                  {sobra > 0 && ` ${pesos(sobra)} queda como saldo a favor del cliente.`}
+                </p>
+              </>
+            ) : (
+              <p className="text-[#9aafc3]">Al escribir el monto, se aplica solo a los cobros pendientes más antiguos.</p>
+            )}
+            <button type="button" className="text-xs text-[#67c8f3] hover:underline" onClick={cambiarReparto}>Cambiar el reparto</button>
+          </div>
+        )}
+        {p.cliente_id && abiertos.length > 0 && manual && (
           <div className="rounded-lg border border-white/10 bg-white/5 p-3 space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-sm text-white">¿A qué cobros corresponde?</span>
-              <button type="button" className={btnGhost} onClick={auto} disabled={!monto || !abiertos.length}><Wand2 className="w-4 h-4" /> Repartir solo</button>
+              <span className="text-sm text-white">Reparto a mano</span>
+              <button type="button" className={btnGhost} onClick={() => setManual(false)}>Volver al reparto automático</button>
             </div>
-            {!abiertos.length && <p className="text-xs text-[#9aafc3]">Este cliente no tiene cobros pendientes: el pago queda como saldo a favor.</p>}
             {abiertos.map((c) => (
               <div key={c.id} className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="flex-1 min-w-[180px] text-[#c8d6e5]">
