@@ -1,7 +1,8 @@
 // Data layer for the team password vault. Tables and functions live in
 // supabase/migrations/20261015120000_boveda_claves.sql, 20261015180000_boveda_compartida.sql
 // 20261016120000..121000_boveda_2fa_*.sql (email code + recovery) and
-// 20261030120000_boveda_por_proyecto.sql (optional proyecto_id on each entry).
+// 20261030120000_boveda_por_proyecto.sql (optional proyecto_id on each entry) and
+// 20261221120100/120200_boveda_buzon_*.sql (drop-box: leave a key without opening the vault).
 // Everything stored here is already encrypted in the browser (see src/lib/boveda.js).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '../lib/supabaseClient';
@@ -89,3 +90,42 @@ export function useEliminarEntradaBoveda() {
     onSettled: () => qc.invalidateQueries({ queryKey: ['boveda', 'entradas'] }),
   });
 }
+
+// ───────────────────────── Buzón de claves ─────────────────────────
+// Any team member can leave a key encrypted with the vault's PUBLIC key without opening the
+// vault; it is archived (re-encrypted with the data key) the next time someone unlocks it.
+// If the migration has not run yet these queries fail and the UI simply hides the buzón.
+export function useBuzonEstado() {
+  return useQuery({
+    queryKey: ['boveda', 'buzon', 'estado'],
+    queryFn: () => unwrap(supabase.rpc('boveda_buzon_estado')),
+    retry: false,
+    refetchInterval: 60 * 1000,
+  });
+}
+
+// Only after the email code: the sealed private key and the (still encrypted) pending keys.
+export function useBuzonContenido(enabled) {
+  return useQuery({
+    queryKey: ['boveda', 'buzon', 'contenido'],
+    enabled,
+    retry: false,
+    queryFn: () => unwrap(supabase.rpc('boveda_buzon_leer')),
+  });
+}
+
+function useRpcBuzon(nombre) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (args) => unwrap(supabase.rpc(nombre, args)),
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ['boveda', 'buzon'] });
+      qc.invalidateQueries({ queryKey: ['boveda', 'entradas'] });
+    },
+  });
+}
+
+export const useActivarBuzon = () => useRpcBuzon('boveda_buzon_activar');
+export const useDejarEnBuzon = () => useRpcBuzon('boveda_buzon_dejar');
+export const useArchivarDelBuzon = () => useRpcBuzon('boveda_buzon_archivar');
+export const useDescartarDelBuzon = () => useRpcBuzon('boveda_buzon_descartar');

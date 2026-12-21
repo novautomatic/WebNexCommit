@@ -8,7 +8,7 @@ import { medicionActiva } from './medicion';
 
 export const CLARITY_ID = 'z0slg0b8z6';
 
-const INTERNAS = /^\/(admin|login|reset-password|mi-tienda|mi-espacio|confirmar-datos|resena)(\/|$)/;
+const INTERNAS = /^\/(admin|login|reset-password|mi-tienda|mi-espacio|confirmar-datos|resena|guardar-clave)(\/|$)/;
 
 export function activarClarity() {
   if (!CLARITY_ID || typeof window === 'undefined' || window.clarity || INTERNAS.test(window.location.pathname)) return;
