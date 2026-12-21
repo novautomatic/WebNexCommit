@@ -71,20 +71,25 @@ export const useBorrarPendiente = () => useEscribir((id) => llamar(`/pendientes/
 const q = (o) => new URLSearchParams(o).toString();
 const llamarDerivaciones = (ruta, opciones) => llamar(ruta, { ...opciones, base: API_DERIVACIONES });
 
-export function useDerivaciones(chatbot, filtro) {
+// `rango`: { desde, hasta } en AAAA-MM-DD (hora de Chile, ambos días incluidos); vacío = sin límite.
+const deRango = (rango = {}) => ({ ...(rango.desde ? { desde: rango.desde } : {}), ...(rango.hasta ? { hasta: rango.hasta } : {}) });
+
+export const LIMITE_DERIVACIONES = 300; // el máximo que acepta el back
+
+export function useDerivaciones(chatbot, filtro, rango) {
   return useQuery({
-    queryKey: [CLAVE, 'derivaciones', chatbot, filtro],
-    queryFn: () => llamarDerivaciones(`?${q({ chatbot, filtro })}`),
+    queryKey: [CLAVE, 'derivaciones', chatbot, filtro, rango?.desde || '', rango?.hasta || ''],
+    queryFn: () => llamarDerivaciones(`?${q({ chatbot, filtro, limit: LIMITE_DERIVACIONES, ...deRango(rango) })}`),
     staleTime: 30_000,
     refetchOnWindowFocus: false,
   });
 }
 
 // `silencioso`: la insignia de la pestaña no debe romper la auditoría si el back aún no tiene la ruta.
-export function useResumenDerivaciones(chatbot) {
+export function useResumenDerivaciones(chatbot, rango) {
   return useQuery({
-    queryKey: [CLAVE, 'resumen-derivaciones', chatbot],
-    queryFn: () => llamarDerivaciones(`/resumen?${q({ chatbot })}`),
+    queryKey: [CLAVE, 'resumen-derivaciones', chatbot, rango?.desde || '', rango?.hasta || ''],
+    queryFn: () => llamarDerivaciones(`/resumen?${q({ chatbot, ...deRango(rango) })}`),
     staleTime: 30_000,
     refetchOnWindowFocus: false,
     retry: false,
