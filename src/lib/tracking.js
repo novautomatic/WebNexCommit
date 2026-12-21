@@ -10,7 +10,7 @@
 // /admin, /login y /mi-tienda no se miden (panel interno).
 import { PHONE_E164, WHATSAPP_NUMBER, trackContact } from '../config/contact';
 
-const INTERNAS = /^\/(admin|login|reset-password|mi-tienda)(\/|$)/;
+const INTERNAS = /^\/(admin|login|reset-password|mi-tienda|guardar-clave)(\/|$)/;
 
 function texto(el) {
   return (el.getAttribute('aria-label') || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60);
