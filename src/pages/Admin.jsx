@@ -25,6 +25,7 @@ import {
   MessageSquareQuote,
   PanelLeftClose,
   PanelLeftOpen,
+  Repeat,
   Sparkles,
   TrendingUp,
   Users,
@@ -75,6 +76,7 @@ const GRUPOS = [
       { id: 'lista', label: 'Lista', icon: List },
       { id: 'calendario', label: 'Calendario', icon: CalendarDays },
       { id: 'areas', label: 'Por área', icon: Briefcase },
+      { id: 'mensual', label: 'Mensual', icon: Repeat },
       { id: 'clientes-tareas', label: 'De clientes', icon: Handshake },
     ],
   },
@@ -126,7 +128,7 @@ const GRUPOS = [
   },
 ];
 const SECCIONES = GRUPOS.flatMap((g) => g.items);
-const VISTAS_TAREAS = ['resumen', 'tablero', 'lista', 'calendario', 'areas'];
+const VISTAS_TAREAS = ['resumen', 'tablero', 'lista', 'calendario', 'areas', 'mensual'];
 const CLAVE_BARRA = 'nc_panel_barra_contraida';
 
 function leerContraida() {
