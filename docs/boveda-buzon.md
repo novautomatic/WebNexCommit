@@ -32,6 +32,10 @@ La **primera vez** que alguien abre la Bóveda después de correr las migracione
 - Panel: `src/pages/GuardarClave.jsx`, `src/pages/boveda/BuzonPendiente.jsx`, hooks `useBuzon*` en `src/hooks/boveda.js`, ordenador de texto `src/lib/parsearAcceso.js`.
 - Ruta `/guardar-clave`: está en `vercel.json` y en `RESERVADOS` del back (`src/creador/slugs.js`), sin Clarity (grabaría las claves en pantalla) ni seguimiento de clics; como en `/admin`, GA solo ve la ruta, nunca el contenido.
 
+## Aviso diario
+
+Migración `20261221130100_boveda_buzon_aviso.sql`. El cron `boveda-buzon-avisar` corre cada hora (minuto 23) y llama a `boveda_buzon_avisar()`: de lunes a viernes desde las 10:00 (Santiago), si alguna clave lleva más de 2 días esperando y hoy aún no se avisó, deja un correo a los dueños por el sistema de Avisos (aviso «Bóveda · claves por archivar»; si alguien edita sus destinatarios en el panel → Avisos, se respetan). Solo lleva cantidades y la antigüedad, nunca el contenido. Se repite cada día hábil mientras haya claves viejas; al archivar o descartar todo, deja de salir. Prueba: `SELECT public.boveda_buzon_avisar(true);` (fuerza el envío si hay algo pendiente, aunque sea reciente).
+
 ## Fuera de esta versión
 
-Un aviso diario cuando el buzón lleva días sin archivar (hoy solo se ve al abrir la Bóveda), y recibir claves por el asistente de WhatsApp del equipo (la columna `via` ya admite `whatsapp`).
+Recibir claves por el asistente de WhatsApp del equipo (la columna `via` ya admite `whatsapp`).
