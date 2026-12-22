@@ -76,7 +76,7 @@ const GRUPOS = [
       { id: 'lista', label: 'Lista', icon: List },
       { id: 'calendario', label: 'Calendario', icon: CalendarDays },
       { id: 'areas', label: 'Por área', icon: Briefcase },
-      { id: 'mensual', label: 'Mensual', icon: Repeat },
+      { id: 'mensual', label: 'Recurrentes', icon: Repeat },
       { id: 'clientes-tareas', label: 'De clientes', icon: Handshake },
     ],
   },

@@ -41,7 +41,7 @@ const VISTAS = [
   { id: 'lista', label: 'Lista', icon: List },
   { id: 'calendario', label: 'Calendario', icon: CalendarDays },
   { id: 'areas', label: 'Por área', icon: Briefcase },
-  { id: 'mensual', label: 'Mensual', icon: Repeat },
+  { id: 'mensual', label: 'Recurrentes', icon: Repeat },
 ];
 const COLUMNAS = ESTADOS.filter((e) => e.id !== 'cancelada');
 const CATORCE_DIAS = 14 * 24 * 60 * 60 * 1000;
