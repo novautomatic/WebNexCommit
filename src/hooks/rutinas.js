@@ -17,6 +17,13 @@ export function nombreMes(mes) {
   return texto.charAt(0).toUpperCase() + texto.slice(1);
 }
 
+// Date a routine is due in that month (day 31 = last day). Only for routines with `dia`.
+export function venceEl(r, mes) {
+  const [y, m] = mes.split('-').map(Number);
+  const ultimo = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return `${mes.slice(0, 8)}${String(Math.min(r.dia, ultimo)).padStart(2, '0')}`;
+}
+
 async function unwrap(promise) {
   const { data, error } = await promise;
   if (error) throw error;
