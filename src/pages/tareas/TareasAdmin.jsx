@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { AlertTriangle, BarChart3, Briefcase, CalendarClock, CalendarDays, Handshake, LayoutGrid, List, Plus, RefreshCw, Search, Users } from 'lucide-react';
+import { AlertTriangle, BarChart3, Briefcase, CalendarClock, CalendarDays, Handshake, LayoutGrid, List, Plus, RefreshCw, Repeat, Search, Users } from 'lucide-react';
 import {
   ESTADOS,
   PRIORIDAD,
@@ -31,6 +31,7 @@ import { Mascota, Vacio } from './Mascota';
 import ResumenVista from './ResumenVista';
 import CalendarioVista from './CalendarioVista';
 import { ColumnaIdeas } from './IdeasFuturas';
+import RutinasVista from './RutinasVista';
 import { Avatar, EstadoPill, ErrorBox, Pill, PrioridadPill, btnPrimary, card, inputClass } from './ui';
 
 // Task views only; projects, clients, team and shortcuts live in the panel sidebar.
@@ -40,6 +41,7 @@ const VISTAS = [
   { id: 'lista', label: 'Lista', icon: List },
   { id: 'calendario', label: 'Calendario', icon: CalendarDays },
   { id: 'areas', label: 'Por área', icon: Briefcase },
+  { id: 'mensual', label: 'Mensual', icon: Repeat },
 ];
 const COLUMNAS = ESTADOS.filter((e) => e.id !== 'cancelada');
 const CATORCE_DIAS = 14 * 24 * 60 * 60 * 1000;
@@ -231,7 +233,7 @@ export default function TareasAdmin({ vista = 'resumen', irA }) {
         })}
       </div>
 
-      {vista !== 'areas' && (
+      {vista !== 'areas' && vista !== 'mensual' && (
         <div className="flex flex-wrap gap-2 items-center">
           <div className="relative flex-1 min-w-[200px]">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#9aafc3]" />
@@ -309,6 +311,7 @@ export default function TareasAdmin({ vista = 'resumen', irA }) {
         />
       )}
       {vista === 'calendario' && <CalendarioVista tareas={filtradas} onAbrir={abrir} clienteDe={clienteDe} clienteFiltro={filtros.cliente} irA={irA} />}
+      {vista === 'mensual' && <RutinasVista equipo={equipo} yo={yo.data} />}
       {vista === 'areas' && areaActiva && (
         <div className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
