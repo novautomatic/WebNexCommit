@@ -2,9 +2,9 @@
 import React, { useState } from 'react';
 import { Check, ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react';
 import {
-  mesActual, moverMes, nombreMes, useGuardarRutina, useMarcarRutina, useQuitarRutina, useRutinas,
+  mesActual, moverMes, nombreMes, venceEl, useGuardarRutina, useMarcarRutina, useQuitarRutina, useRutinas,
 } from '../../hooks/rutinas';
-import { formatearFecha } from '../../hooks/tareas';
+import { formatearFecha, hoyISO } from '../../hooks/tareas';
 import { Avatar, ErrorBox, Modal, btnGhost, btnPrimary, card, inputClass, labelClass } from './ui';
 
 export default function RutinasVista({ equipo, yo }) {
@@ -18,14 +18,19 @@ export default function RutinasVista({ equipo, yo }) {
   const miembro = Object.fromEntries(equipo.map((m) => [m.id, m]));
   const todas = rutinas.data ?? [];
   const hechas = todas.filter((r) => r.hecha).length;
-  // A routine of someone no longer active counts as «cualquiera» so it is not lost.
-  const duenoDe = (r) => (miembro[r.responsable_id]?.activo ? r.responsable_id : null);
+  // People no longer active don't count; with nobody left it is «cualquiera».
+  const quienes = (r) => (r.responsables || []).filter((id) => miembro[id]?.activo);
+  const enOrden = [...todas].sort((a, b) => (a.dia ?? 99) - (b.dia ?? 99));
   const grupos = [
-    { id: null, nombre: 'Cualquiera' },
-    ...equipo.filter((m) => m.activo).sort((a, b) => (b.id === yo) - (a.id === yo)),
+    { id: 'cualquiera', nombre: 'Cualquiera', es: (q) => q.length === 0 },
+    { id: 'grupo', nombre: 'En grupo', es: (q) => q.length > 1, mio: (q) => q.includes(yo) },
+    ...equipo.filter((m) => m.activo).sort((a, b) => (b.id === yo) - (a.id === yo))
+      .map((m) => ({ id: m.id, nombre: m.nombre, persona: true, es: (q) => q.length === 1 && q[0] === m.id, mio: () => m.id === yo })),
   ]
-    .filter((g) => !soloMias || g.id === null || g.id === yo)
-    .map((g) => ({ ...g, rutinas: todas.filter((r) => duenoDe(r) === g.id) }))
+    .map((g) => ({
+      ...g,
+      rutinas: enOrden.filter((r) => g.es(quienes(r)) && (!soloMias || g.id === 'cualquiera' || g.mio(quienes(r)))),
+    }))
     .filter((g) => g.rutinas.length > 0);
 
   const borrar = (r) => {
@@ -88,9 +93,9 @@ export default function RutinasVista({ equipo, yo }) {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
         {grupos.map((g) => (
-          <section key={g.id ?? 'cualquiera'} className={`${card} p-4`}>
+          <section key={g.id} className={`${card} p-4`}>
             <header className="flex items-center gap-2 mb-2">
-              {g.id && <Avatar nombre={g.nombre} />}
+              {g.persona && <Avatar nombre={g.nombre} />}
               <h2 className="text-white font-semibold text-sm">{g.nombre}</h2>
               <span className="ml-auto text-xs text-[#9aafc3]">{g.rutinas.filter((r) => r.hecha).length}/{g.rutinas.length}</span>
             </header>
@@ -113,6 +118,14 @@ export default function RutinasVista({ equipo, yo }) {
                   </button>
                   <div className="min-w-0 flex-1">
                     <div className={`text-sm break-words ${r.hecha ? 'text-[#9aafc3] line-through' : 'text-white'}`}>{r.titulo}</div>
+                    {(r.dia || g.id === 'grupo') && (
+                      <div className={`text-xs ${!r.hecha && r.dia && venceEl(r, mes) < hoyISO() ? 'text-red-400' : 'text-[#67c8f3]'}`}>
+                        {[
+                          r.dia && (r.dia === 31 ? 'Último día del mes' : `Día ${r.dia}`),
+                          g.id === 'grupo' && quienes(r).map((id) => miembro[id].nombre).join(', '),
+                        ].filter(Boolean).join(' · ')}
+                      </div>
+                    )}
                     {r.detalle && <div className="text-xs text-[#9aafc3] whitespace-pre-line break-words">{r.detalle}</div>}
                     {r.hecha && (
                       <div className="text-xs text-[#34d399]">
@@ -142,7 +155,10 @@ function RutinaForm({ rutina, mes, equipo, onClose }) {
   const guardar = useGuardarRutina();
   const [titulo, setTitulo] = useState(rutina.titulo || '');
   const [detalle, setDetalle] = useState(rutina.detalle || '');
-  const [responsable, setResponsable] = useState(rutina.responsable_id || '');
+  const [responsables, setResponsables] = useState(rutina.responsables || []);
+  const [dia, setDia] = useState(rutina.dia ? String(rutina.dia) : '');
+  const activos = equipo.filter((m) => m.activo);
+  const alternar = (id) => setResponsables((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id]));
 
   const enviar = (e) => {
     e.preventDefault();
@@ -151,7 +167,8 @@ function RutinaForm({ rutina, mes, equipo, onClose }) {
         id: rutina.id,
         titulo: titulo.trim(),
         detalle: detalle.trim() || null,
-        responsable_id: responsable || null,
+        responsables: activos.filter((m) => responsables.includes(m.id)).map((m) => m.id),
+        dia: dia ? Number(dia) : null,
         ...(rutina.id ? {} : { desde: mes }),
       },
       { onSuccess: onClose },
@@ -165,11 +182,26 @@ function RutinaForm({ rutina, mes, equipo, onClose }) {
           <span className={labelClass}>Qué hay que hacer</span>
           <input className={inputClass} value={titulo} onChange={(e) => setTitulo(e.target.value)} maxLength={160} required autoFocus />
         </label>
+        <fieldset>
+          <legend className={labelClass}>Quién (sin marcar a nadie = cualquiera)</legend>
+          <div className="flex flex-wrap gap-x-4 gap-y-2">
+            {activos.map((m) => (
+              <label key={m.id} className="flex items-center gap-2 text-sm text-white">
+                <input type="checkbox" checked={responsables.includes(m.id)} onChange={() => alternar(m.id)} /> {m.nombre}
+              </label>
+            ))}
+          </div>
+          <button type="button" className="mt-2 text-xs text-[#67c8f3] hover:underline" onClick={() => setResponsables(activos.map((m) => m.id))}>
+            Marcar a todo el equipo
+          </button>
+          {responsables.length > 1 && <p className="mt-1 text-xs text-[#9aafc3]">Un solo check: basta con que una persona la marque.</p>}
+        </fieldset>
         <label className="block">
-          <span className={labelClass}>Quién</span>
-          <select className={inputClass} value={responsable} onChange={(e) => setResponsable(e.target.value)}>
-            <option value="">Cualquiera</option>
-            {equipo.filter((m) => m.activo || m.id === responsable).map((m) => <option key={m.id} value={m.id}>{m.nombre}</option>)}
+          <span className={labelClass}>Qué día del mes</span>
+          <select className={inputClass} value={dia} onChange={(e) => setDia(e.target.value)}>
+            <option value="">Sin día fijo</option>
+            {Array.from({ length: 30 }, (_, i) => <option key={i + 1} value={i + 1}>Día {i + 1}</option>)}
+            <option value="31">Último día del mes</option>
           </select>
         </label>
         <label className="block">
