@@ -24,13 +24,36 @@ export function venceEl(r, mes) {
   return `${mes.slice(0, 8)}${String(Math.min(r.dia, ultimo)).padStart(2, '0')}`;
 }
 
+export const DIAS_SEMANA = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
+
+export function moverDias(fecha, n) {
+  const d = new Date(`${fecha}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+// 1 = lunes … 7 = domingo.
+const diaSemana = (fecha) => new Date(`${fecha}T00:00:00Z`).getUTCDay() || 7;
+export const lunesDe = (fecha) => moverDias(fecha, 1 - diaSemana(fecha));
+
+// Dates of a weekly routine within a month, from the day it was created until it was removed.
+function fechasSemanales(r, mes) {
+  const creada = new Date(r.created_at).toLocaleDateString('en-CA', { timeZone: 'America/Santiago' });
+  const inicio = creada > r.desde ? creada : r.desde;
+  const fechas = [];
+  for (let f = moverDias(mes, (r.dia_semana - diaSemana(mes) + 7) % 7); f < moverMes(mes, 1); f = moverDias(f, 7)) {
+    if (f >= inicio) fechas.push(f);
+  }
+  return fechas;
+}
+
 async function unwrap(promise) {
   const { data, error } = await promise;
   if (error) throw error;
   return data;
 }
 
-// Routines in force that month, each with its check (`hecha`, or null).
+// Routines in force that month. Each brings its `checks`: one for the month, or one per week.
 export function useRutinas(mes) {
   return useQuery({
     queryKey: ['tareas', 'rutinas', mes],
@@ -39,10 +62,22 @@ export function useRutinas(mes) {
       const [rutinas, hechas] = await Promise.all([
         unwrap(supabase.from('tareas_rutinas').select('*')
           .lte('desde', mes).or(`hasta.is.null,hasta.gte.${mes}`).order('created_at')),
-        unwrap(supabase.from('tareas_rutinas_hechas').select('*').eq('mes', mes)),
+        // `mes` holds the period: the 1st of the month, or the Monday of the week.
+        unwrap(supabase.from('tareas_rutinas_hechas').select('*')
+          .gte('mes', lunesDe(mes)).lt('mes', moverMes(mes, 1))),
       ]);
-      const porRutina = new Map(hechas.map((h) => [h.rutina_id, h]));
-      return rutinas.map((r) => ({ ...r, hecha: porRutina.get(r.id) || null }));
+      const hecha = new Map(hechas.map((h) => [`${h.rutina_id} ${h.mes}`, h]));
+      const check = (r, periodo, fecha) => ({ periodo, fecha, hecha: hecha.get(`${r.id} ${periodo}`) || null });
+      return rutinas
+        .map((r) => ({
+          ...r,
+          checks: r.dia_semana
+            ? fechasSemanales(r, mes)
+              .map((f) => check(r, lunesDe(f), f))
+              .filter((c) => c.hecha || !r.corte || c.fecha < r.corte)
+            : [check(r, mes, r.dia ? venceEl(r, mes) : null)],
+        }))
+        .filter((r) => r.checks.length > 0);
     },
   });
 }
@@ -55,12 +90,12 @@ function useMutacionRutina(mutationFn) {
   });
 }
 
-export function useMarcarRutina(mes) {
-  return useMutacionRutina(({ id, hecha }) => unwrap(
+export function useMarcarRutina() {
+  return useMutacionRutina(({ id, periodo, hecha }) => unwrap(
     hecha
       // ignoreDuplicates: if a teammate ticked it first, their check stays.
-      ? supabase.from('tareas_rutinas_hechas').upsert({ rutina_id: id, mes }, { onConflict: 'rutina_id,mes', ignoreDuplicates: true })
-      : supabase.from('tareas_rutinas_hechas').delete().eq('rutina_id', id).eq('mes', mes),
+      ? supabase.from('tareas_rutinas_hechas').upsert({ rutina_id: id, mes: periodo }, { onConflict: 'rutina_id,mes', ignoreDuplicates: true })
+      : supabase.from('tareas_rutinas_hechas').delete().eq('rutina_id', id).eq('mes', periodo),
   ));
 }
 
@@ -74,9 +109,21 @@ export function useGuardarRutina() {
 
 // Stops a routine from `mes` on, keeping earlier months as they were. If it is already
 // ticked in `mes`, that month keeps it. With no month left to keep, it is deleted.
+// A weekly one stops from today (or from the month being viewed, if it is another one).
 export function useQuitarRutina(mes) {
   return useMutacionRutina((r) => {
-    const hasta = r.hecha ? mes : moverMes(mes, -1);
+    if (r.dia_semana) {
+      const corte = mes === mesActual() ? hoyISO() : mes;
+      const ultimoMes = `${moverDias(corte, -1).slice(0, 7)}-01`;
+      // Ticks of the viewed month stay visible.
+      const hasta = r.checks.some((c) => c.hecha) && mes > ultimoMes ? mes : ultimoMes;
+      return unwrap(
+        hasta < r.desde
+          ? supabase.from('tareas_rutinas').delete().eq('id', r.id)
+          : supabase.from('tareas_rutinas').update({ hasta, corte }).eq('id', r.id),
+      );
+    }
+    const hasta = r.checks[0].hecha ? mes : moverMes(mes, -1);
     return unwrap(
       hasta < r.desde
         ? supabase.from('tareas_rutinas').delete().eq('id', r.id)
