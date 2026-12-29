@@ -5,6 +5,7 @@ import {
   DIAS_SEMANA, lunesDe, mesActual, moverMes, nombreMes, useGuardarRutina, useMarcarRutina, useQuitarRutina, useRutinas,
 } from '../../hooks/rutinas';
 import { formatearFecha, hoyISO } from '../../hooks/tareas';
+import RutinasNotas from './RutinasNotas';
 import { Avatar, ErrorBox, Modal, btnGhost, btnPrimary, card, inputClass, labelClass } from './ui';
 
 export default function RutinasVista({ equipo, yo }) {
@@ -64,6 +65,8 @@ export default function RutinasVista({ equipo, yo }) {
 
   return (
     <div className="space-y-4">
+      <RutinasNotas />
+
       <div className="flex flex-wrap items-center gap-3">
         <div className="flex items-center gap-1">
           <button type="button" className={btnGhost} onClick={() => setMes((m) => moverMes(m, -1))} aria-label="Mes anterior">

@@ -132,3 +132,17 @@ export function useQuitarRutina(mes) {
       : unwrap(supabase.from('tareas_rutinas').update({ hasta }).eq('id', r.id));
   });
 }
+
+// Shared notes of the tab (one row for the whole team).
+export function useNotasRutinas() {
+  return useQuery({
+    queryKey: ['tareas', 'rutinas', 'notas'],
+    queryFn: async () => (await unwrap(supabase.from('tareas_rutinas_notas').select('texto').maybeSingle()))?.texto ?? '',
+  });
+}
+
+export function useGuardarNotasRutinas() {
+  return useMutacionRutina((texto) => unwrap(
+    supabase.from('tareas_rutinas_notas').upsert({ id: true, texto, updated_at: new Date().toISOString() }),
+  ));
+}
