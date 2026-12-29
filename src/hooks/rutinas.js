@@ -110,24 +110,25 @@ export function useGuardarRutina() {
 // Stops a routine from `mes` on, keeping earlier months as they were. If it is already
 // ticked in `mes`, that month keeps it. With no month left to keep, it is deleted.
 // A weekly one stops from today (or from the month being viewed, if it is another one).
+// Deleted altogether if it was never ticked, or if it had already been stopped.
 export function useQuitarRutina(mes) {
-  return useMutacionRutina((r) => {
+  return useMutacionRutina(async (r) => {
+    const borrar = () => unwrap(supabase.from('tareas_rutinas').delete().eq('id', r.id));
+    if (r.hasta) return borrar();
+    const marcas = await unwrap(supabase.from('tareas_rutinas_hechas').select('mes').eq('rutina_id', r.id).limit(1));
+    if (marcas.length === 0) return borrar();
     if (r.dia_semana) {
       const corte = mes === mesActual() ? hoyISO() : mes;
       const ultimoMes = `${moverDias(corte, -1).slice(0, 7)}-01`;
       // Ticks of the viewed month stay visible.
       const hasta = r.checks.some((c) => c.hecha) && mes > ultimoMes ? mes : ultimoMes;
-      return unwrap(
-        hasta < r.desde
-          ? supabase.from('tareas_rutinas').delete().eq('id', r.id)
-          : supabase.from('tareas_rutinas').update({ hasta, corte }).eq('id', r.id),
-      );
+      return hasta < r.desde
+        ? borrar()
+        : unwrap(supabase.from('tareas_rutinas').update({ hasta, corte }).eq('id', r.id));
     }
     const hasta = r.checks[0].hecha ? mes : moverMes(mes, -1);
-    return unwrap(
-      hasta < r.desde
-        ? supabase.from('tareas_rutinas').delete().eq('id', r.id)
-        : supabase.from('tareas_rutinas').update({ hasta }).eq('id', r.id),
-    );
+    return hasta < r.desde
+      ? borrar()
+      : unwrap(supabase.from('tareas_rutinas').update({ hasta }).eq('id', r.id));
   });
 }

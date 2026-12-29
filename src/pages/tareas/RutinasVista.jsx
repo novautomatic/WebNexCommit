@@ -45,7 +45,10 @@ export default function RutinasVista({ equipo, yo }) {
     .filter((g) => g.rutinas.length > 0);
 
   const borrar = (r) => {
-    if (window.confirm(`¿Dejar de repetir «${r.titulo}»? Lo anterior se conserva.`)) quitar.mutate(r);
+    const pregunta = r.hasta
+      ? `«${r.titulo}» ya no se repite. ¿Borrarla del todo, incluido lo que se marcó antes?`
+      : `¿Quitar «${r.titulo}»? Si nunca se marcó, se borra; si no, lo anterior se conserva.`;
+    if (window.confirm(pregunta)) quitar.mutate(r);
   };
 
   if (rutinas.error) {
@@ -117,6 +120,7 @@ export default function RutinasVista({ equipo, yo }) {
                 const completa = r.checks.every((c) => c.hecha);
                 const vencida = unico && !unico.hecha && unico.fecha && unico.fecha < hoyISO();
                 const info = [
+                  r.hasta && 'Ya no se repite',
                   r.dia_semana && `Cada ${DIAS_SEMANA[r.dia_semana - 1]}`,
                   unico && r.dia && (r.dia === 31 ? 'Último día del mes' : `Día ${r.dia}`),
                   g.id === 'grupo' && quienes(r).map((id) => miembro[id].nombre).join(', '),
