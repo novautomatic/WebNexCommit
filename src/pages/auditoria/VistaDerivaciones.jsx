@@ -1,12 +1,13 @@
 // Chatbots → Auditoría → Derivaciones: ¿cada derivación a una persona terminó en venta?
 // Es el dato que decide si se cobra comisión por gestión del bot (solo dueños). La IA sugiere,
 // una persona confirma. Datos: back /nexcommit/derivaciones (src/hooks/auditoria.js).
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { CheckCircle2, ExternalLink, HelpCircle, Sparkles, Undo2, XCircle } from 'lucide-react';
-import { useDerivaciones, useMarcarDerivacion, useResumenDerivaciones } from '../../hooks/auditoria';
+import { LIMITE_DERIVACIONES, useDerivaciones, useMarcarDerivacion, useResumenDerivaciones } from '../../hooks/auditoria';
 import { ErrorBox, Pill, btnGhost, btnPrimary, card, inputClass, labelClass } from '../tareas/ui';
 import { Kpi, Vacio } from '../google/graficos';
 import { AyudaDerivaciones } from './AyudaDerivaciones';
+import { PERIODO_POR_DEFECTO, atajosPeriodo, describirPeriodo, errorDePeriodo, hoyChile } from './periodoDerivaciones';
 
 const FILTROS = [
   { id: 'por_revisar', label: 'Por revisar', ayuda: 'Pendientes que la IA ve como venta probable o dudosas' },
@@ -155,10 +156,54 @@ function Fila({ fila, chatbot }) {
   );
 }
 
+// Período: atajos (ciclos de auditoría de 20 a 20) o fechas a mano. Por defecto, desde el ciclo
+// anterior hasta hoy, que es lo que se audita; «Todo el historial» sigue disponible.
+function SelectorPeriodo({ atajos, periodo, borrador, onElegir, onFechas }) {
+  const personalizado = periodo.id === 'fechas';
+  const fecha = 'rounded-lg border border-white/10 bg-white/[0.03] px-2 py-1 text-xs text-white';
+  return (
+    <div className="space-y-2">
+      <nav className="flex flex-wrap items-center gap-2" aria-label="Período de las derivaciones">
+        <span className="text-xs text-[#9aafc3]">Período</span>
+        {atajos.map((a) => (
+          <button key={a.id} type="button" title={a.ayuda} aria-pressed={periodo.id === a.id} onClick={() => onElegir(a)}
+            className={`px-3 py-1.5 rounded-full text-xs border ${periodo.id === a.id ? 'border-[#fab219] bg-[#fab219]/15 text-white' : 'border-white/10 text-[#9aafc3] hover:text-white'}`}>
+            {a.label}
+          </button>
+        ))}
+        <button type="button" aria-pressed={personalizado} onClick={() => onFechas({ desde: periodo.desde, hasta: periodo.hasta })}
+          className={`px-3 py-1.5 rounded-full text-xs border ${personalizado ? 'border-[#fab219] bg-[#fab219]/15 text-white' : 'border-white/10 text-[#9aafc3] hover:text-white'}`}>
+          Fechas…
+        </button>
+      </nav>
+      {personalizado && (
+        <div className="flex flex-wrap items-center gap-2 text-xs text-[#9aafc3]">
+          <label htmlFor="deriv-desde">Desde</label>
+          <input id="deriv-desde" type="date" className={fecha} value={borrador.desde} max={borrador.hasta || undefined}
+            onChange={(e) => onFechas({ desde: e.target.value, hasta: borrador.hasta })} />
+          <label htmlFor="deriv-hasta">Hasta</label>
+          <input id="deriv-hasta" type="date" className={fecha} value={borrador.hasta} min={borrador.desde || undefined}
+            onChange={(e) => onFechas({ desde: borrador.desde, hasta: e.target.value })} />
+          <span>(ambos días incluidos; vacío = sin límite)</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function VistaDerivaciones({ chatbot }) {
   const [filtro, setFiltro] = useState('por_revisar');
-  const { data: filas, isLoading, error } = useDerivaciones(chatbot, filtro);
-  const { data: r } = useResumenDerivaciones(chatbot);
+  const hoy = hoyChile();
+  const atajos = useMemo(() => atajosPeriodo(hoy), [hoy]);
+  // `periodo` es el que se consulta; `borrador` son las fechas escritas a mano, que solo pasan a
+  // `periodo` cuando son válidas (así nunca se consulta con fechas a medio escribir).
+  const inicial = atajos.find((x) => x.id === PERIODO_POR_DEFECTO);
+  const [periodo, setPeriodo] = useState({ id: inicial.id, desde: inicial.desde, hasta: inicial.hasta });
+  const [borrador, setBorrador] = useState({ desde: inicial.desde, hasta: inicial.hasta });
+  const errorPeriodo = periodo.id === 'fechas' ? errorDePeriodo(borrador) : null;
+  const rango = { desde: periodo.desde, hasta: periodo.hasta };
+  const { data: filas, isLoading, error } = useDerivaciones(chatbot, filtro, rango);
+  const { data: r } = useResumenDerivaciones(chatbot, rango);
   const monto = Object.entries(r?.monto_vendido || {}).map(([m, v]) => (m === 'CLP' ? clp(v) : `${m} ${Number(v).toLocaleString('es-CL')}`)).join(' · ');
 
   return (
@@ -170,6 +215,16 @@ export function VistaDerivaciones({ chatbot }) {
         </p>
         <AyudaDerivaciones />
       </div>
+
+      <SelectorPeriodo atajos={atajos} periodo={periodo} borrador={borrador}
+        onElegir={(a) => { setPeriodo({ id: a.id, desde: a.desde, hasta: a.hasta }); setBorrador({ desde: a.desde, hasta: a.hasta }); }}
+        onFechas={(f) => {
+          setBorrador(f);
+          setPeriodo((p) => (errorDePeriodo(f) ? { ...p, id: 'fechas' } : { id: 'fechas', desde: f.desde, hasta: f.hasta }));
+        }} />
+      {errorPeriodo
+        ? <p className="text-xs text-[#f87171]" role="alert">{errorPeriodo}</p>
+        : <p className="text-xs text-[#9aafc3]">Mostrando derivaciones {describirPeriodo(periodo)}. Las cifras de abajo y la lista siguen este período.</p>}
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <Kpi titulo="Derivadas" valor={r ? r.total : '–'} />
@@ -194,8 +249,11 @@ export function VistaDerivaciones({ chatbot }) {
       {filas && (
         <section className={card}>
           {filas.length === 0
-            ? <Vacio>{filtro === 'por_revisar' ? 'Nada por revisar: no hay derivaciones pendientes con venta probable o dudosa.' : 'No hay derivaciones en este filtro.'}</Vacio>
+            ? <Vacio>{filtro === 'por_revisar' ? 'Nada por revisar en este período: no hay derivaciones pendientes con venta probable o dudosa.' : 'No hay derivaciones en este filtro y período.'}</Vacio>
             : <ul className="divide-y divide-white/5">{filas.map((f) => <Fila key={f.conversacion_id} fila={f} chatbot={chatbot} />)}</ul>}
+          {filas.length >= LIMITE_DERIVACIONES && (
+            <p className="px-4 py-2 text-xs text-[#fab219]">Se muestran las {LIMITE_DERIVACIONES} más recientes: acota el período para ver el resto.</p>
+          )}
         </section>
       )}
     </div>

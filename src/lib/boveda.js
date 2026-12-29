@@ -105,6 +105,59 @@ export async function descifrarDatos(llave, texto) {
   return JSON.parse(dec.decode(await abrir(llave, texto)));
 }
 
+// ───────────────────────── Buzón de claves ─────────────────────────
+// Dejar una clave SIN abrir la bóveda: se cifra con la llave pública de la bóveda (ECDH
+// P-256 + HKDF-SHA256 + AES-GCM, un par efímero por mensaje). Solo quien abre la bóveda
+// puede leerlo: la llave privada vive sellada con la llave de datos (DEK).
+// Formato del «sobre»: `<llave efímera pública, base64>.<iv>.<texto cifrado>`.
+// El back (conector de Claude) usa el mismo formato: ver docs/boveda-buzon.md.
+const CURVA = { name: 'ECDH', namedCurve: 'P-256' };
+const INFO_BUZON = enc.encode('nexcommit-boveda-buzon-v1');
+
+async function llaveDeSobre(privada, publica) {
+  const bits = await crypto.subtle.deriveBits({ name: 'ECDH', public: publica }, privada, 256);
+  const base = await crypto.subtle.importKey('raw', bits, 'HKDF', false, ['deriveKey']);
+  return crypto.subtle.deriveKey(
+    { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: INFO_BUZON },
+    base,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt'],
+  );
+}
+
+// Par de llaves del buzón, para guardarlo una sola vez con `boveda_buzon_activar`.
+export async function generarParBuzon(llave) {
+  const par = await crypto.subtle.generateKey(CURVA, true, ['deriveBits']);
+  const publica = aB64(await crypto.subtle.exportKey('raw', par.publicKey));
+  const privada = new Uint8Array(await crypto.subtle.exportKey('pkcs8', par.privateKey));
+  const sellada = await sellar(llave, privada);
+  privada.fill(0);
+  return { publica, privada_sellada: sellada };
+}
+
+// Cifra `obj` ({sitio, usuario, clave, notas}) para el buzón. No necesita la bóveda abierta.
+export async function sellarParaBuzon(publicaB64, obj) {
+  const publica = await crypto.subtle.importKey('raw', deB64(publicaB64), CURVA, false, []);
+  const efimera = await crypto.subtle.generateKey(CURVA, true, ['deriveBits']);
+  const llave = await llaveDeSobre(efimera.privateKey, publica);
+  const efimeraPublica = aB64(await crypto.subtle.exportKey('raw', efimera.publicKey));
+  return `${efimeraPublica}.${await sellar(llave, enc.encode(JSON.stringify(obj)))}`;
+}
+
+// Con la bóveda abierta: devuelve una función que abre sobres del buzón.
+export async function prepararAperturaBuzon(llave, privadaSellada) {
+  const pkcs8 = await abrir(llave, privadaSellada);
+  const privada = await crypto.subtle.importKey('pkcs8', pkcs8, CURVA, false, ['deriveBits']);
+  new Uint8Array(pkcs8).fill(0);
+  return async (sobre) => {
+    const [efimera, iv, ct] = sobre.split('.');
+    const publica = await crypto.subtle.importKey('raw', deB64(efimera), CURVA, false, []);
+    const k = await llaveDeSobre(privada, publica);
+    return JSON.parse(dec.decode(await abrir(k, `${iv}.${ct}`)));
+  };
+}
+
 const SIMBOLOS = '!#$%&*+-=?@^_';
 const ALFABETO = `abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789${SIMBOLOS}`;
 

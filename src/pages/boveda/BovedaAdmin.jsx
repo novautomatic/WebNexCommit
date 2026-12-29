@@ -27,6 +27,7 @@ import {
 } from '../../lib/boveda';
 import { useClientes, useProyectoClientes, useProyectos } from '../../hooks/tareas';
 import { hostDe } from '../configuracion/utils';
+import BuzonPendiente from './BuzonPendiente';
 import { ErrorBox, Modal, Pill, btnGhost, btnPrimary, card, inputClass, labelClass } from '../tareas/ui';
 
 const BLOQUEO_MS = 5 * 60 * 1000; // lock after 5 minutes without activity
@@ -534,6 +535,8 @@ function Boveda({ config, estado, llave, onBloquear }) {
           </button>
         </div>
       </Encabezado>
+
+      <BuzonPendiente llave={llave} nombreProyecto={nombreProyecto} />
 
       <div className="relative mb-4 max-w-md">
         <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#9aafc3]" />

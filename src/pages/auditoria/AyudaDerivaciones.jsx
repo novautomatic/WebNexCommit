@@ -7,7 +7,7 @@ import { Modal, btnGhost, btnPrimary } from '../tareas/ui';
 
 const PASOS = [
   <>Llega un correo «derivaciones sin resultado» (por la mañana, entre las 9:00 y las 12:00 de Chile). Solo sale si hay algo que revisar.</>,
-  <>Entra a esta pestaña: queda el filtro <strong className="text-white">Por revisar</strong>.</>,
+  <>Entra a esta pestaña: queda el filtro <strong className="text-white">Por revisar</strong> y el período <strong className="text-white">Ciclo anterior + en curso</strong> (del 20 anterior hasta hoy). Cambia el período con los atajos o con «Fechas…»; «Todo el historial» muestra todo.</>,
   <>En cada fila pulsa <strong className="text-white">Abrir conversación</strong> y lee qué pasó después de la derivación.</>,
   <>Verifica con la clienta o en la tienda (transferencia, pedido, reserva). La sugerencia de la IA no es una prueba.</>,
   <>Marca el resultado y deja una nota corta de cómo lo supiste.</>,

@@ -11,6 +11,7 @@ const MiTienda = lazy(() => import('./pages/creador/tienda/MiTienda'));
 const ConfirmarDatos = lazy(() => import('./pages/ConfirmarDatos'));
 const MiEspacio = lazy(() => import('./pages/portal/MiEspacio'));
 const Resena = lazy(() => import('./pages/Resena'));
+const GuardarClave = lazy(() => import('./pages/GuardarClave'));
 import Login from './pages/Login';
 import ResetPassword from './pages/ResetPassword';
 import Privacy from './pages/Privacy';
@@ -60,7 +61,7 @@ function App() {
   const location = useLocation();
   // /mi-tienda (panel de las tiendas del Creador) y /mi-espacio (portal de clientes)
   // también van sin el menú del sitio.
-  const isAdmin = location.pathname.startsWith('/admin') || ['/mi-tienda', '/mi-espacio'].includes(location.pathname);
+  const isAdmin = location.pathname.startsWith('/admin') || ['/mi-tienda', '/mi-espacio', '/guardar-clave'].includes(location.pathname);
   const hideDock = isAdmin || location.pathname === '/login';
   const lpMatch = location.pathname.match(/^\/lp\/([^/]+)/);
   const dockTopic = lpMatch ? getAdLanding(lpMatch[1])?.topic : undefined;
@@ -229,6 +230,7 @@ function App() {
           <Route path="/confirmar-datos" element={<Suspense fallback={null}><ConfirmarDatos /></Suspense>} />
           <Route path="/mi-espacio" element={<Suspense fallback={null}><MiEspacio /></Suspense>} />
           <Route path="/resena" element={<Suspense fallback={null}><Resena /></Suspense>} />
+          <Route path="/guardar-clave" element={<Suspense fallback={null}><GuardarClave /></Suspense>} />
         </Routes>
 
         {!isAdmin && (<>
