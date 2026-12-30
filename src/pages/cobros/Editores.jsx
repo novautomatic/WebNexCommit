@@ -37,22 +37,23 @@ function CampoModalidad({ modalidad, cuentaId, onChange }) {
         {Object.entries(MODALIDADES).map(([k, m]) => (
           <label key={k} className="flex items-start gap-2 text-sm text-white">
             <input type="radio" className="mt-1" checked={modalidad === k}
-              onChange={() => onChange({ modalidad: k, cuenta_id: k === 'directo' ? null : (cuentaId || activas[0]?.id || '') })} />
+              onChange={() => onChange({ modalidad: k, cuenta_id: k === 'directo' ? null : cuentaId })} />
             <span>{m.label}<span className="block text-xs text-[#9aafc3]">{m.detalle}</span></span>
           </label>
         ))}
       </div>
-      {modalidad === 'indirecto' && (activas.length ? (
+      {modalidad === 'indirecto' && activas.length > 0 && (
         <div>
-          <label className={labelClass}>Cuenta del socio que recibe la transferencia</label>
-          <select className={inputClass} value={cuentaId || ''} onChange={(e) => onChange({ modalidad, cuenta_id: e.target.value })} required>
-            <option value="">Elegir…</option>
+          <label className={labelClass}>Cuenta del socio que recibe (opcional)</label>
+          <select className={inputClass} value={cuentaId || ''} onChange={(e) => onChange({ modalidad, cuenta_id: e.target.value || null })}>
+            <option value="">Sin definir</option>
             {activas.map((c) => <option key={c.id} value={c.id}>{c.nombre}</option>)}
           </select>
         </div>
-      ) : (
-        <p className="text-xs text-red-300">Primero agrega la cuenta del socio en Cobros → Configuración → «Cuentas de los socios».</p>
-      ))}
+      )}
+      {modalidad === 'indirecto' && !cuentaId && (
+        <p className="text-xs text-[#9aafc3]">Para enviar el correo de cobro habrá que elegir la cuenta, porque lleva los datos de transferencia.</p>
+      )}
     </div>
   );
 }

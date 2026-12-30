@@ -47,7 +47,7 @@ export default function FilaCobro({ cobro, clientes, hoy, config, correos = [], 
             {periodoVista && cobro.periodo && cobro.periodo !== periodoVista && <Pill color="#a78bfa">De {nombreMes(cobro.periodo)}</Pill>}
             {cobro.plan_id && <Pill color="#9aafc3">Cuota {cobro.cuota_orden || ''}</Pill>}
             {!cobro.plan_id && !cobro.cobro_cliente_id && <Pill color="#9aafc3">Suelto</Pill>}
-            {indirecto && <Pill color="#f59e0b" title="Sin IVA, transferencia a la cuenta del socio">Indirecto · {nombreCuenta(cuentas.data, cobro.cuenta_id)}</Pill>}
+            {indirecto && <Pill color="#f59e0b" title="Sin IVA">Indirecto{cobro.cuenta_id && ` · ${nombreCuenta(cuentas.data, cobro.cuenta_id)}`}</Pill>}
             {correo && <Pill color={ESTADO_CORREO[correo.estado].color} title={correo.detalle || undefined}><Mail className="w-3 h-3" /> {ESTADO_CORREO[correo.estado].label}</Pill>}
           </div>
           <div className={`mt-1 text-sm ${mostrarCliente ? 'text-[#9aafc3]' : 'text-white'}`}>{cobro.concepto}</div>
